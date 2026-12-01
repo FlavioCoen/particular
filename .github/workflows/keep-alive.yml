@@ -1,0 +1,65 @@
+name: Keep-alive do Supabase
+
+# O plano gratuito do Supabase pausa o projeto após 7 dias sem atividade.
+# Esta tarefa faz uma consulta leve todos os dias para manter o banco ativo.
+on:
+  schedule:
+    # Todo dia às 06:17 UTC (~03:17 no horário de Brasília).
+    - cron: '17 6 * * *'
+  # Permite disparar na mão em Actions > Keep-alive do Supabase > Run workflow.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Consultar o banco
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
+            echo "::error::Configure os secrets VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no repositório."
+            exit 1
+          fi
+
+          base="${SUPABASE_URL%/}"
+          echo "Consultando ${base} ..."
+
+          ok=0
+          for attempt in 1 2 3; do
+            echo "Tentativa ${attempt}..."
+            code=$(curl -sS --max-time 30 -o /tmp/rest.out -w '%{http_code}' \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              "${base}/rest/v1/profiles?select=id&limit=1") || code="000"
+            echo "REST HTTP ${code}"
+            head -c 300 /tmp/rest.out 2>/dev/null; echo
+            if [ "${code}" = "200" ] || [ "${code}" = "206" ]; then
+              ok=1
+              break
+            fi
+            sleep $((attempt * 15))
+          done
+
+          # Reforço: endpoint de saúde do Auth (não exige chave).
+          health=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
+            "${base}/auth/v1/health") || health="000"
+          echo "Auth health HTTP ${health}"
+
+          if [ "${ok}" -ne 1 ]; then
+            echo "::error::Não foi possível consultar o banco. O projeto pode estar pausado — abra o painel do Supabase e restaure."
+            exit 1
+          fi
+
+          echo "Projeto ativo."

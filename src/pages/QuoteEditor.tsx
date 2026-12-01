@@ -1,0 +1,1441 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Info,
+  Plus,
+  Save,
+  Store,
+  Trash2,
+  Wrench,
+} from 'lucide-react'
+import { newId } from '../db/db'
+import { useDataQuery } from '../data/hooks'
+import {
+  getQuote,
+  getSettings,
+  listClients,
+  listProducts,
+  listVehicles,
+} from '../data/repo'
+import type {
+  Client,
+  PaymentMethod,
+  PriceBasis,
+  Product,
+  Quote,
+  QuoteClient,
+  QuoteItem,
+  QuotePayment,
+  QuoteType,
+  QuoteVehicle,
+  Settings,
+  Vehicle,
+} from '../db/types'
+import {
+  brl,
+  decimal,
+  formatCnpjCpf,
+  formatPhone,
+  formatPlate,
+  normalizePlate,
+  nowIso,
+  onlyDigits,
+  percent,
+  safeNumber,
+} from '../lib/format'
+import { PAYMENT_META } from '../lib/labels'
+import {
+  itemCostTotal,
+  itemTotal,
+  productCostPerBasis,
+  productSalePrice,
+  quoteTotals,
+  round,
+  unitLabel,
+} from '../lib/pricing'
+import { nextQuoteNumber, persistQuote } from '../lib/quotes'
+import {
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Textarea,
+  cn,
+} from '../components/ui'
+
+interface QuoteDraft {
+  type: QuoteType
+  client: QuoteClient
+  vehicle: QuoteVehicle
+  includeVehicle: boolean
+  items: QuoteItem[]
+  deliveryDays: number
+  validityDays: number
+  shipping: number
+  discount: number
+  notes: string
+  payment: QuotePayment
+  createdAt: string
+}
+
+function emptyClient(): QuoteClient {
+  return { name: '', phone: '', document: '', email: '', address: '' }
+}
+
+function emptyVehicle(): QuoteVehicle {
+  return { plate: '', brand: '', model: '', year: '', color: '' }
+}
+
+function emptyDraft(settings: Settings): QuoteDraft {
+  return {
+    type: 'counter',
+    client: emptyClient(),
+    vehicle: emptyVehicle(),
+    includeVehicle: false,
+    items: [],
+    deliveryDays: 0,
+    validityDays: settings.defaults.validityDays,
+    shipping: settings.defaults.shippingFee,
+    discount: 0,
+    notes: '',
+    payment: {
+      method: 'pix',
+      installments: 1,
+      deposit: 0,
+      cardFeePct: 0,
+    },
+    createdAt: nowIso(),
+  }
+}
+
+function fromQuote(quote: Quote): QuoteDraft {
+  return {
+    type: quote.type,
+    client: { ...quote.client },
+    vehicle: quote.vehicle ? { ...quote.vehicle } : emptyVehicle(),
+    includeVehicle: Boolean(quote.vehicle),
+    items: quote.items.map((item) => ({ ...item })),
+    deliveryDays: quote.deliveryDays,
+    validityDays: quote.validityDays,
+    shipping: quote.shipping,
+    discount: quote.discount,
+    notes: quote.notes,
+    payment: { ...quote.payment },
+    createdAt: quote.createdAt,
+  }
+}
+
+export default function QuoteEditorPage() {
+  const { id } = useParams()
+  return <QuoteEditor key={id ?? 'new'} id={id ?? null} />
+}
+
+function QuoteEditor({ id }: { id: string | null }) {
+  const navigate = useNavigate()
+  const settings = useDataQuery(getSettings, [])
+  const existingQuery = useDataQuery(
+    () => (id ? getQuote(id) : Promise.resolve(null)),
+    [id],
+  )
+  const products = useDataQuery(listProducts, [])
+  const clients = useDataQuery(listClients, [])
+  const vehicles = useDataQuery(listVehicles, [])
+
+  const [draft, setDraft] = useState<QuoteDraft | null>(null)
+  const [notFound, setNotFound] = useState(false)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const existing = existingQuery ?? null
+
+  useEffect(() => {
+    if (!settings) return
+    if (existingQuery === undefined) return
+    if (draft !== null) return
+    if (id && !existing) {
+      setNotFound(true)
+      return
+    }
+    setDraft(existing ? fromQuote(existing) : emptyDraft(settings))
+  }, [settings, existingQuery, existing, id, draft])
+
+  const taxPct = settings?.defaults.taxPct ?? 0
+
+  const totals = useMemo(() => {
+    if (!draft) return null
+    return quoteTotals(
+      {
+        items: draft.items,
+        discount: draft.discount,
+        shipping: draft.shipping,
+        payment: draft.payment,
+      },
+      taxPct,
+    )
+  }, [draft, taxPct])
+
+  const activeProducts = useMemo(
+    () => (products ?? []).filter((product) => product.active),
+    [products],
+  )
+
+  if (notFound) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-16 text-center">
+        <p className="text-base font-semibold text-slate-900">
+          Orçamento não encontrado
+        </p>
+        <p className="mt-1 text-sm text-slate-500">
+          Ele pode ter sido excluído ou o link está incorreto.
+        </p>
+        <Link to="/orcamentos" className="mt-4">
+          <Button variant="secondary">
+            <ArrowLeft className="h-4 w-4" />
+            Voltar para a lista
+          </Button>
+        </Link>
+      </div>
+    )
+  }
+
+  if (!draft || !settings || !totals) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <p className="text-sm text-slate-500">Carregando orçamento…</p>
+      </div>
+    )
+  }
+
+  function patch(values: Partial<QuoteDraft>) {
+    setDraft((current) => (current ? { ...current, ...values } : current))
+  }
+
+  function patchClient(values: Partial<QuoteClient>) {
+    setDraft((current) =>
+      current ? { ...current, client: { ...current.client, ...values } } : current,
+    )
+  }
+
+  function patchVehicle(values: Partial<QuoteVehicle>) {
+    setDraft((current) =>
+      current
+        ? { ...current, vehicle: { ...current.vehicle, ...values } }
+        : current,
+    )
+  }
+
+  function patchPayment(values: Partial<QuotePayment>) {
+    setDraft((current) =>
+      current
+        ? { ...current, payment: { ...current.payment, ...values } }
+        : current,
+    )
+  }
+
+  function changeType(type: QuoteType) {
+    patch({ type, includeVehicle: type === 'service' })
+  }
+
+  function addItem(item: QuoteItem) {
+    setDraft((current) =>
+      current ? { ...current, items: [...current.items, item] } : current,
+    )
+  }
+
+  function updateItem(itemId: string, changes: Partial<QuoteItem>) {
+    setDraft((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        items: current.items.map((item) => {
+          if (item.id !== itemId) return item
+          const next = { ...item, ...changes }
+          if (next.kind === 'area') {
+            next.qty = (next.widthCm ?? 0) * (next.heightCm ?? 0)
+          }
+          next.total = itemTotal(next)
+          next.costTotal = itemCostTotal(next)
+          return next
+        }),
+      }
+    })
+  }
+
+  function removeItem(itemId: string) {
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.filter((item) => item.id !== itemId),
+          }
+        : current,
+    )
+  }
+
+  function fillClientFromHistory() {
+    const name = draft?.client.name.trim().toLowerCase() ?? ''
+    if (!name) return
+    const match = (clients ?? []).find(
+      (client) => client.name.trim().toLowerCase() === name,
+    )
+    if (!match || !draft) return
+    patchClient({
+      name: match.name,
+      phone: draft.client.phone || match.phone,
+      document: draft.client.document || match.document,
+      email: draft.client.email || match.email,
+      address: draft.client.address || match.address,
+    })
+  }
+
+  function fillVehicleFromHistory() {
+    const plate = normalizePlate(draft?.vehicle.plate ?? '')
+    if (!plate) return
+    const match = (vehicles ?? []).find((vehicle) => vehicle.plate === plate)
+    if (!match || !draft) return
+    patchVehicle({
+      plate: match.plate,
+      brand: draft.vehicle.brand || match.brand,
+      model: draft.vehicle.model || match.model,
+      year: draft.vehicle.year || match.year,
+      color: draft.vehicle.color || match.color,
+    })
+  }
+
+  async function handleSave() {
+    if (saving) return
+    setError('')
+    if (!draft) return
+    if (!draft.client.name.trim()) {
+      setError('Informe o nome do cliente.')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    if (draft.items.length === 0) {
+      setError('Adicione pelo menos um item ao orçamento.')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+
+    setSaving(true)
+    try {
+      const now = nowIso()
+      const number = existing?.number ?? (await nextQuoteNumber())
+      const vehicleEmpty =
+        !draft.vehicle.plate &&
+        !draft.vehicle.brand &&
+        !draft.vehicle.model &&
+        !draft.vehicle.year &&
+        !draft.vehicle.color
+
+      const quote: Quote = {
+        id: existing?.id ?? newId(),
+        number,
+        type: draft.type,
+        status: existing?.status ?? 'draft',
+        client: {
+          ...draft.client,
+          name: draft.client.name.trim(),
+          phone: onlyDigits(draft.client.phone),
+        },
+        clientId: existing?.clientId ?? null,
+        vehicle:
+          draft.includeVehicle && !vehicleEmpty
+            ? {
+                ...draft.vehicle,
+                plate: normalizePlate(draft.vehicle.plate),
+              }
+            : null,
+        vehicleId: existing?.vehicleId ?? null,
+        items: draft.items,
+        deliveryDays: Math.max(0, Math.round(draft.deliveryDays)),
+        validityDays: Math.max(1, Math.round(draft.validityDays)),
+        shipping: Math.max(0, draft.shipping),
+        discount: Math.max(0, draft.discount),
+        notes: draft.notes.trim(),
+        payment: {
+          ...draft.payment,
+          installments: Math.max(1, Math.round(draft.payment.installments)),
+          deposit: Math.max(0, draft.payment.deposit),
+          cardFeePct: Math.max(0, draft.payment.cardFeePct),
+        },
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        sentAt: existing?.sentAt ?? null,
+        approvedAt: existing?.approvedAt ?? null,
+      }
+
+      const saved = await persistQuote(quote)
+      navigate(`/orcamentos/${saved.id}`)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Não foi possível salvar.',
+      )
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={existing ? `Editar ${existing.number}` : 'Novo orçamento'}
+        subtitle={
+          existing
+            ? `Criado em ${new Date(existing.createdAt).toLocaleDateString('pt-BR')}`
+            : 'Preencha o cliente, os itens e as condições.'
+        }
+        actions={
+          <div className="hidden items-center gap-2 sm:flex">
+            <Link to={existing ? `/orcamentos/${existing.id}` : '/orcamentos'}>
+              <Button variant="secondary">
+                <ArrowLeft className="h-4 w-4" />
+                Cancelar
+              </Button>
+            </Link>
+            <Button onClick={handleSave} disabled={saving}>
+              <Save className="h-4 w-4" />
+              {saving ? 'Salvando…' : 'Salvar orçamento'}
+            </Button>
+          </div>
+        }
+      />
+
+      {error ? (
+        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader
+              title="Tipo e cliente"
+              description="Escolha como o atendimento será feito."
+            />
+            <div className="space-y-5 p-5">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <TypeButton
+                  active={draft.type === 'counter'}
+                  onClick={() => changeType('counter')}
+                  icon={<Store className="h-4 w-4" />}
+                  title="Venda direta"
+                  description="Balcão, sem veículo"
+                />
+                <TypeButton
+                  active={draft.type === 'service'}
+                  onClick={() => changeType('service')}
+                  icon={<Wrench className="h-4 w-4" />}
+                  title="Instalação / serviço"
+                  description="Com veículo, prazo e mão de obra"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-6">
+                <Field label="Nome do cliente" required className="sm:col-span-4">
+                  <Input
+                    value={draft.client.name}
+                    onChange={(event) =>
+                      patchClient({ name: event.target.value })
+                    }
+                    onBlur={fillClientFromHistory}
+                    list="quote-clients"
+                    placeholder="Nome ou razão social"
+                  />
+                  <datalist id="quote-clients">
+                    {(clients ?? []).map((client: Client) => (
+                      <option key={client.id} value={client.name}>
+                        {formatPhone(client.phone)}
+                      </option>
+                    ))}
+                  </datalist>
+                </Field>
+                <Field label="Telefone / WhatsApp" className="sm:col-span-2">
+                  <Input
+                    value={formatPhone(draft.client.phone)}
+                    onChange={(event) =>
+                      patchClient({ phone: onlyDigits(event.target.value) })
+                    }
+                    placeholder="(11) 99999-9999"
+                    inputMode="tel"
+                  />
+                </Field>
+                <Field label="CPF / CNPJ" className="sm:col-span-2">
+                  <Input
+                    value={draft.client.document}
+                    onChange={(event) =>
+                      patchClient({ document: event.target.value })
+                    }
+                    onBlur={() =>
+                      patchClient({
+                        document: formatCnpjCpf(draft.client.document),
+                      })
+                    }
+                    placeholder="Opcional"
+                  />
+                </Field>
+                <Field label="E-mail" className="sm:col-span-2">
+                  <Input
+                    type="email"
+                    value={draft.client.email}
+                    onChange={(event) =>
+                      patchClient({ email: event.target.value })
+                    }
+                    placeholder="Opcional"
+                  />
+                </Field>
+                <Field label="Endereço" className="sm:col-span-2">
+                  <Input
+                    value={draft.client.address}
+                    onChange={(event) =>
+                      patchClient({ address: event.target.value })
+                    }
+                    placeholder="Opcional"
+                  />
+                </Field>
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Veículo"
+              description="Opcional. Use para instalações e vendas com o carro do cliente."
+              action={
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    checked={draft.includeVehicle}
+                    onChange={(event) =>
+                      patch({ includeVehicle: event.target.checked })
+                    }
+                  />
+                  Incluir veículo
+                </label>
+              }
+            />
+            {draft.includeVehicle ? (
+              <div className="grid gap-4 p-5 sm:grid-cols-6">
+                <Field label="Placa" className="sm:col-span-2">
+                  <Input
+                    value={formatPlate(draft.vehicle.plate)}
+                    onChange={(event) =>
+                      patchVehicle({ plate: normalizePlate(event.target.value) })
+                    }
+                    onBlur={fillVehicleFromHistory}
+                    list="quote-vehicles"
+                    placeholder="ABC-1D23"
+                    className="uppercase"
+                  />
+                  <datalist id="quote-vehicles">
+                    {(vehicles ?? []).map((vehicle: Vehicle) => (
+                      <option key={vehicle.id} value={formatPlate(vehicle.plate)}>
+                        {vehicle.brand} {vehicle.model}
+                      </option>
+                    ))}
+                  </datalist>
+                </Field>
+                <Field label="Marca" className="sm:col-span-2">
+                  <Input
+                    value={draft.vehicle.brand}
+                    onChange={(event) =>
+                      patchVehicle({ brand: event.target.value })
+                    }
+                    placeholder="Ex.: Fiat"
+                  />
+                </Field>
+                <Field label="Modelo" className="sm:col-span-2">
+                  <Input
+                    value={draft.vehicle.model}
+                    onChange={(event) =>
+                      patchVehicle({ model: event.target.value })
+                    }
+                    placeholder="Ex.: Argo"
+                  />
+                </Field>
+                <Field label="Ano" className="sm:col-span-2">
+                  <Input
+                    value={draft.vehicle.year}
+                    onChange={(event) =>
+                      patchVehicle({ year: event.target.value })
+                    }
+                    placeholder="2022"
+                  />
+                </Field>
+                <Field label="Cor" className="sm:col-span-2">
+                  <Input
+                    value={draft.vehicle.color}
+                    onChange={(event) =>
+                      patchVehicle({ color: event.target.value })
+                    }
+                    placeholder="Prata"
+                  />
+                </Field>
+              </div>
+            ) : (
+              <p className="px-5 py-4 text-xs text-slate-500">
+                Nenhum veículo vinculado. Marque “Incluir veículo” para
+                preencher placa, marca e modelo.
+              </p>
+            )}
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Itens do orçamento"
+              description="Produtos, películas e serviços. O preço fica salvo no orçamento."
+            />
+            <div className="p-5">
+              <AddItemPanel
+                products={activeProducts}
+                taxPct={taxPct}
+                onAdd={addItem}
+              />
+
+              {draft.items.length === 0 ? (
+                <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-8 text-center text-sm text-slate-500">
+                  Nenhum item adicionado. Escolha um item do catálogo acima.
+                </div>
+              ) : (
+                <>
+                <div className="mt-5 hidden overflow-x-auto md:block">
+                  <table className="w-full min-w-[640px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500">
+                        <th className="pb-2 font-medium">Item</th>
+                        <th className="pb-2 font-medium">Qtd / medidas</th>
+                        <th className="pb-2 font-medium">Preço unit.</th>
+                        <th className="pb-2 text-right font-medium">Total</th>
+                        <th className="pb-2" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {draft.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="py-3 pr-3">
+                            <p className="font-medium text-slate-900">
+                              {item.description}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {item.kind === 'area'
+                                ? 'Película · cobrada por cm²'
+                                : item.kind === 'service'
+                                  ? 'Serviço'
+                                  : 'Produto'}
+                            </p>
+                          </td>
+                          <td className="py-3 pr-3">
+                            {item.kind === 'area' ? (
+                              <div className="flex items-center gap-1">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.1"
+                                  value={item.widthCm ?? 0}
+                                  onChange={(event) =>
+                                    updateItem(item.id, {
+                                      widthCm: safeNumber(event.target.value),
+                                    })
+                                  }
+                                  className="h-8 w-16 px-2 text-xs"
+                                  aria-label="Largura em cm"
+                                />
+                                <span className="text-xs text-slate-400">×</span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.1"
+                                  value={item.heightCm ?? 0}
+                                  onChange={(event) =>
+                                    updateItem(item.id, {
+                                      heightCm: safeNumber(event.target.value),
+                                    })
+                                  }
+                                  className="h-8 w-16 px-2 text-xs"
+                                  aria-label="Altura em cm"
+                                />
+                                <span className="text-xs text-slate-400">cm</span>
+                              </div>
+                            ) : item.basis === 'fixed' ? (
+                              <span className="text-xs text-slate-500">
+                                valor fixo
+                              </span>
+                            ) : (
+                              <div className="flex items-center gap-1">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.5"
+                                  value={item.qty}
+                                  onChange={(event) =>
+                                    updateItem(item.id, {
+                                      qty: safeNumber(event.target.value),
+                                    })
+                                  }
+                                  className="h-8 w-16 px-2 text-xs"
+                                  aria-label="Quantidade"
+                                />
+                                <span className="text-xs text-slate-400">
+                                  {unitLabel(item.basis)}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 pr-3">
+                            <Input
+                              type="number"
+                              min="0"
+                              step={item.kind === 'area' ? '0.0001' : '0.01'}
+                              value={item.unitPrice}
+                              onChange={(event) =>
+                                updateItem(item.id, {
+                                  unitPrice: safeNumber(event.target.value),
+                                })
+                              }
+                              className="h-8 w-24 px-2 text-xs"
+                              aria-label="Preço unitário"
+                            />
+                            <p className="mt-0.5 text-[11px] text-slate-400">
+                              por{' '}
+                              {item.kind === 'area'
+                                ? 'cm²'
+                                : unitLabel(item.basis)}
+                            </p>
+                          </td>
+                          <td className="py-3 pr-3 text-right font-semibold text-slate-900">
+                            {brl(item.total)}
+                          </td>
+                          <td className="py-3 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => removeItem(item.id)}
+                              className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                              aria-label="Remover item"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                  <div className="mt-5 space-y-3 md:hidden">
+                    {draft.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-slate-200 bg-white p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900">
+                              {item.description}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {item.kind === 'area'
+                                ? 'Película · cobrada por cm²'
+                                : item.kind === 'service'
+                                  ? 'Serviço'
+                                  : 'Produto'}
+                            </p>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeItem(item.id)}
+                            className="shrink-0 text-red-500 hover:bg-red-50 hover:text-red-600"
+                            aria-label="Remover item"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+
+                        <div className="mt-3 space-y-3">
+                          <div>
+                            <p className="mb-1 text-[11px] font-medium text-slate-500">
+                              Qtd / medidas
+                            </p>
+                            {item.kind === 'area' ? (
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.1"
+                                  value={item.widthCm ?? 0}
+                                  onChange={(event) =>
+                                    updateItem(item.id, {
+                                      widthCm: safeNumber(event.target.value),
+                                    })
+                                  }
+                                  className="h-11 w-full px-3 text-base"
+                                  placeholder="Largura"
+                                  aria-label="Largura em cm"
+                                />
+                                <span className="text-xs text-slate-400">×</span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.1"
+                                  value={item.heightCm ?? 0}
+                                  onChange={(event) =>
+                                    updateItem(item.id, {
+                                      heightCm: safeNumber(event.target.value),
+                                    })
+                                  }
+                                  className="h-11 w-full px-3 text-base"
+                                  placeholder="Altura"
+                                  aria-label="Altura em cm"
+                                />
+                                <span className="text-xs text-slate-400">cm</span>
+                              </div>
+                            ) : item.basis === 'fixed' ? (
+                              <p className="text-sm text-slate-600">Valor fixo</p>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.5"
+                                  value={item.qty}
+                                  onChange={(event) =>
+                                    updateItem(item.id, {
+                                      qty: safeNumber(event.target.value),
+                                    })
+                                  }
+                                  className="h-11 w-24 px-3 text-base"
+                                  aria-label="Quantidade"
+                                />
+                                <span className="text-xs text-slate-400">
+                                  {unitLabel(item.basis)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <p className="mb-1 text-[11px] font-medium text-slate-500">
+                              Preço unitário
+                            </p>
+                            <Input
+                              type="number"
+                              min="0"
+                              step={item.kind === 'area' ? '0.0001' : '0.01'}
+                              value={item.unitPrice}
+                              onChange={(event) =>
+                                updateItem(item.id, {
+                                  unitPrice: safeNumber(event.target.value),
+                                })
+                              }
+                              className="h-11 w-full px-3 text-base"
+                              aria-label="Preço unitário"
+                            />
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              por{' '}
+                              {item.kind === 'area'
+                                ? 'cm²'
+                                : unitLabel(item.basis)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2">
+                          <span className="text-xs text-slate-500">Total</span>
+                          <span className="text-base font-semibold text-slate-900">
+                            {brl(item.total)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Condições e pagamento"
+              description="Prazo, validade, deslocamento e forma de pagamento."
+            />
+            <div className="grid gap-4 p-5 sm:grid-cols-2">
+              <Field label="Prazo de entrega (dias)">
+                <Input
+                  type="number"
+                  min="0"
+                  value={draft.deliveryDays}
+                  onChange={(event) =>
+                    patch({ deliveryDays: safeNumber(event.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Validade do orçamento (dias)">
+                <Input
+                  type="number"
+                  min="1"
+                  value={draft.validityDays}
+                  onChange={(event) =>
+                    patch({ validityDays: safeNumber(event.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Deslocamento (R$)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={draft.shipping}
+                  onChange={(event) =>
+                    patch({ shipping: safeNumber(event.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Desconto (R$)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={draft.discount}
+                  onChange={(event) =>
+                    patch({ discount: safeNumber(event.target.value) })
+                  }
+                />
+              </Field>
+
+              <Field label="Forma de pagamento">
+                <Select
+                  value={draft.payment.method}
+                  onChange={(event) =>
+                    patchPayment({
+                      method: event.target.value as PaymentMethod,
+                    })
+                  }
+                >
+                  {Object.entries(PAYMENT_META).map(([value, meta]) => (
+                    <option key={value} value={value}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Parcelas"
+                hint={
+                  draft.payment.method === 'card'
+                    ? 'Usado no cálculo do acréscimo.'
+                    : undefined
+                }
+              >
+                <Select
+                  value={draft.payment.installments}
+                  onChange={(event) =>
+                    patchPayment({
+                      installments: safeNumber(event.target.value, 1),
+                    })
+                  }
+                  disabled={draft.payment.method !== 'card'}
+                >
+                  {Array.from({ length: 12 }, (_, index) => index + 1).map(
+                    (count) => (
+                      <option key={count} value={count}>
+                        {count}x
+                      </option>
+                    ),
+                  )}
+                </Select>
+              </Field>
+              <Field label="Sinal / entrada (R$)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={draft.payment.deposit}
+                  onChange={(event) =>
+                    patchPayment({ deposit: safeNumber(event.target.value) })
+                  }
+                />
+              </Field>
+              <Field
+                label="Taxa de cartão (%)"
+                hint="Acréscimo aplicado ao total no cartão."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  value={draft.payment.cardFeePct}
+                  onChange={(event) =>
+                    patchPayment({
+                      cardFeePct: safeNumber(event.target.value),
+                    })
+                  }
+                  disabled={draft.payment.method !== 'card'}
+                />
+              </Field>
+              <Field label="Observações" className="sm:col-span-2">
+                <Textarea
+                  value={draft.notes}
+                  onChange={(event) => patch({ notes: event.target.value })}
+                  placeholder="Condições, garantia, detalhes do serviço…"
+                />
+              </Field>
+            </div>
+          </Card>
+        </div>
+
+        <aside className="space-y-4 self-start xl:sticky xl:top-6">
+          <Card>
+            <CardHeader title="Resumo" />
+            <div className="space-y-2 p-5 text-sm">
+              <SummaryRow label="Subtotal" value={brl(totals.itemsSubtotal)} />
+              {totals.discount > 0 ? (
+                <SummaryRow
+                  label="Desconto"
+                  value={`- ${brl(totals.discount)}`}
+                  tone="text-red-600"
+                />
+              ) : null}
+              {totals.shipping > 0 ? (
+                <SummaryRow
+                  label="Deslocamento"
+                  value={brl(totals.shipping)}
+                />
+              ) : null}
+              {totals.cardFee > 0 ? (
+                <SummaryRow
+                  label="Acréscimo cartão"
+                  value={brl(totals.cardFee)}
+                />
+              ) : null}
+              <div className="my-3 border-t border-slate-100" />
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-semibold text-slate-900">
+                  Total
+                </span>
+                <span className="text-xl font-bold text-slate-900">
+                  {brl(totals.total)}
+                </span>
+              </div>
+              {totals.deposit > 0 ? (
+                <>
+                  <SummaryRow
+                    label="Sinal"
+                    value={brl(totals.deposit)}
+                  />
+                  <SummaryRow
+                    label="Saldo"
+                    value={brl(totals.balance)}
+                    strong
+                  />
+                </>
+              ) : null}
+            </div>
+          </Card>
+
+          <Card className="border-slate-200 bg-slate-50">
+            <CardHeader title="Análise interna" description="Não vai no PDF." />
+            <div className="space-y-2 p-5 text-xs">
+              <SummaryRow label="Custo dos itens" value={brl(totals.cost)} />
+              <SummaryRow
+                label={`Imposto (${decimal(taxPct, 1)}%)`}
+                value={brl(totals.tax)}
+              />
+              <SummaryRow
+                label="Lucro estimado"
+                value={brl(totals.profit)}
+                tone={totals.profit >= 0 ? 'text-emerald-700' : 'text-red-600'}
+                strong
+              />
+              <SummaryRow
+                label="Margem"
+                value={percent(totals.marginPct)}
+                tone={totals.marginPct >= 0 ? 'text-emerald-700' : 'text-red-600'}
+              />
+            </div>
+          </Card>
+
+          <Button
+            className="w-full"
+            size="lg"
+            onClick={handleSave}
+            disabled={saving}
+          >
+            <Save className="h-4 w-4" />
+            {saving ? 'Salvando…' : 'Salvar orçamento'}
+          </Button>
+          <p className="px-1 text-center text-[11px] text-slate-500">
+            O orçamento fica como rascunho até você enviar ou aprovar.
+          </p>
+        </aside>
+      </div>
+
+      <div className="pb-safe fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-slate-200 bg-white/95 px-4 pt-3 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
+        <Link
+          to={existing ? `/orcamentos/${existing.id}` : '/orcamentos'}
+          className="flex-1"
+        >
+          <Button variant="secondary" className="w-full" disabled={saving}>
+            <ArrowLeft className="h-4 w-4" />
+            Cancelar
+          </Button>
+        </Link>
+        <Button onClick={handleSave} disabled={saving} className="flex-1">
+          <Save className="h-4 w-4" />
+          {saving ? 'Salvando…' : 'Salvar'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function TypeButton({
+  active,
+  onClick,
+  icon,
+  title,
+  description,
+}: {
+  active: boolean
+  onClick: () => void
+  icon: ReactNode
+  title: string
+  description: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition',
+        active
+          ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
+          : 'border-slate-200 bg-white hover:border-slate-300',
+      )}
+    >
+      <span
+        className={cn(
+          'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+          active ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500',
+        )}
+      >
+        {icon}
+      </span>
+      <span>
+        <span className="block text-sm font-semibold text-slate-900">
+          {title}
+        </span>
+        <span className="block text-xs text-slate-500">{description}</span>
+      </span>
+    </button>
+  )
+}
+
+function SummaryRow({
+  label,
+  value,
+  tone,
+  strong,
+}: {
+  label: string
+  value: string
+  tone?: string
+  strong?: boolean
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-xs text-slate-500">{label}</span>
+      <span
+        className={cn(
+          'text-sm text-slate-700',
+          tone,
+          strong ? 'font-semibold' : 'font-medium',
+        )}
+      >
+        {value}
+      </span>
+    </div>
+  )
+}
+
+interface AddState {
+  productId: string
+  description: string
+  qty: string
+  width: string
+  height: string
+  price: string
+}
+
+const emptyAdd: AddState = {
+  productId: '',
+  description: '',
+  qty: '1',
+  width: '',
+  height: '',
+  price: '',
+}
+
+function AddItemPanel({
+  products,
+  taxPct,
+  onAdd,
+}: {
+  products: Product[]
+  taxPct: number
+  onAdd: (item: QuoteItem) => void
+}) {
+  const [add, setAdd] = useState<AddState>(emptyAdd)
+  const [error, setError] = useState('')
+
+  const product = products.find((item) => item.id === add.productId) ?? null
+  const isArea = product?.kind === 'area'
+  const isFixed = product?.basis === 'fixed'
+  const area = safeNumber(add.width) * safeNumber(add.height)
+  const price = safeNumber(add.price)
+  const qty = isArea ? area : isFixed ? 1 : safeNumber(add.qty)
+  const preview = qty * price
+
+  function selectProduct(productId: string) {
+    setError('')
+    if (!productId) {
+      setAdd(emptyAdd)
+      return
+    }
+    const selected = products.find((item) => item.id === productId)
+    if (!selected) {
+      setAdd(emptyAdd)
+      return
+    }
+    const salePrice = productSalePrice(selected, taxPct)
+    setAdd({
+      productId,
+      description: selected.name,
+      qty: '1',
+      width: '',
+      height: '',
+      price:
+        salePrice > 0
+          ? String(round(salePrice, selected.kind === 'area' ? 6 : 2))
+          : '',
+    })
+  }
+
+  function handleAdd() {
+    setError('')
+    if (!add.description.trim()) {
+      setError('Informe a descrição do item.')
+      return
+    }
+    if (product?.kind === 'area' && (!area || area <= 0)) {
+      setError('Informe largura e altura para calcular a área.')
+      return
+    }
+    if (qty <= 0) {
+      setError('A quantidade precisa ser maior que zero.')
+      return
+    }
+    if (price < 0) {
+      setError('O preço não pode ser negativo.')
+      return
+    }
+
+    const kind = product?.kind ?? 'unit'
+    const basis: PriceBasis = product?.basis ?? 'unit'
+    const widthCm = kind === 'area' ? safeNumber(add.width) : null
+    const heightCm = kind === 'area' ? safeNumber(add.height) : null
+    const unitCost = product ? productCostPerBasis(product) : 0
+
+    const item: QuoteItem = {
+      id: newId(),
+      productId: product?.id ?? null,
+      kind,
+      basis,
+      description: add.description.trim(),
+      qty: kind === 'area' ? (widthCm ?? 0) * (heightCm ?? 0) : qty,
+      widthCm,
+      heightCm,
+      unitPrice: price,
+      unitCost,
+      discount: 0,
+      total: 0,
+      costTotal: 0,
+    }
+    item.total = itemTotal(item)
+    item.costTotal = itemCostTotal(item)
+    onAdd(item)
+    setAdd(emptyAdd)
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <Plus className="h-3.5 w-3.5" />
+        Adicionar item
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-12">
+        <Field label="Do catálogo" className="sm:col-span-5">
+          <Select
+            value={add.productId}
+            onChange={(event) => selectProduct(event.target.value)}
+          >
+            <option value="">Item avulso</option>
+            {products.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+                {item.kind === 'area' ? ' (cm²)' : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Descrição no orçamento" className="sm:col-span-7">
+          <Input
+            value={add.description}
+            onChange={(event) =>
+              setAdd((current) => ({
+                ...current,
+                description: event.target.value,
+              }))
+            }
+            placeholder="Ex.: Película G20 — vidro traseiro"
+          />
+        </Field>
+
+        {isArea ? (
+          <>
+            <Field label="Largura (cm)" className="sm:col-span-2">
+              <Input
+                type="number"
+                min="0"
+                step="0.1"
+                value={add.width}
+                onChange={(event) =>
+                  setAdd((current) => ({
+                    ...current,
+                    width: event.target.value,
+                  }))
+                }
+                placeholder="100"
+              />
+            </Field>
+            <Field label="Altura (cm)" className="sm:col-span-2">
+              <Input
+                type="number"
+                min="0"
+                step="0.1"
+                value={add.height}
+                onChange={(event) =>
+                  setAdd((current) => ({
+                    ...current,
+                    height: event.target.value,
+                  }))
+                }
+                placeholder="60"
+              />
+            </Field>
+            <Field label="Preço por cm² (R$)" className="sm:col-span-3">
+              <Input
+                type="number"
+                min="0"
+                step="0.0001"
+                value={add.price}
+                onChange={(event) =>
+                  setAdd((current) => ({
+                    ...current,
+                    price: event.target.value,
+                  }))
+                }
+              />
+            </Field>
+          </>
+        ) : (
+          <>
+            <Field
+              label={
+                isFixed ? 'Quantidade' : product?.basis === 'hour' ? 'Horas' : 'Quantidade'
+              }
+              className="sm:col-span-2"
+            >
+              <Input
+                type="number"
+                min="0"
+                step="0.5"
+                value={isFixed ? '1' : add.qty}
+                onChange={(event) =>
+                  setAdd((current) => ({
+                    ...current,
+                    qty: event.target.value,
+                  }))
+                }
+                disabled={isFixed}
+              />
+            </Field>
+            <Field
+              label={
+                product?.kind === 'service'
+                  ? product.basis === 'hour'
+                    ? 'Valor da hora (R$)'
+                    : 'Valor do serviço (R$)'
+                  : 'Preço unitário (R$)'
+              }
+              className="sm:col-span-3"
+            >
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={add.price}
+                onChange={(event) =>
+                  setAdd((current) => ({
+                    ...current,
+                    price: event.target.value,
+                  }))
+                }
+              />
+            </Field>
+          </>
+        )}
+
+        <div className="flex items-end sm:col-span-3">
+          <Button className="w-full" onClick={handleAdd}>
+            <Plus className="h-4 w-4" />
+            Adicionar
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-slate-500">
+          {isArea ? (
+            <>
+              {decimal(area, 0)} cm² · {decimal(area / 10000, 2)} m² ·{' '}
+              {product?.description || 'Película'}
+            </>
+          ) : (
+            <>
+              {product ? `${product.description || product.category || 'Item do catálogo'}` : 'Item avulso'}
+            </>
+          )}
+        </span>
+        <span className="font-semibold text-slate-800">
+          Subtotal: {brl(preview)}
+        </span>
+      </div>
+
+      {error ? (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-red-600">
+          <Info className="h-3.5 w-3.5" />
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}

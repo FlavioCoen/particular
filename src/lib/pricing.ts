@@ -1,0 +1,149 @@
+import type { Product, Quote, QuoteItem } from '../db/types'
+
+export function round(value: number, decimals = 2): number {
+  if (!Number.isFinite(value)) return 0
+  const factor = 10 ** decimals
+  return Math.round((value + Number.EPSILON) * factor) / factor
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max)
+}
+
+/**
+ * Preço de venda a partir do custo, garantindo a margem sobre a venda:
+ * preço = custo / (1 - margem% - imposto%)
+ */
+export function priceFromCost(cost: number, marginPct: number, taxPct: number): number {
+  const denominator = 1 - (marginPct + taxPct) / 100
+  if (denominator <= 0.01 || cost <= 0) return 0
+  return cost / denominator
+}
+
+/** Margem real (%) embutida em um preço de venda. */
+export function marginFromPrice(price: number, cost: number, taxPct: number): number {
+  if (price <= 0) return 0
+  return ((price * (1 - taxPct / 100) - cost) / price) * 100
+}
+
+export function rollCostPerCm2(roll: {
+  widthCm: number
+  lengthCm: number
+  cost: number
+  wastePct: number
+}): number {
+  const area = roll.widthCm * roll.lengthCm
+  const usable = area * (1 - roll.wastePct / 100)
+  if (usable <= 0) return 0
+  return roll.cost / usable
+}
+
+export function productCostPerBasis(product: Product): number {
+  if (product.kind === 'area' && product.roll) return rollCostPerCm2(product.roll)
+  return product.cost
+}
+
+/** Preço de venda por unidade, cm², hora ou serviço fixo. */
+export function productSalePrice(product: Product, defaultTaxPct: number): number {
+  if (product.priceOverride !== null && product.priceOverride >= 0) {
+    return product.priceOverride
+  }
+  if (product.kind === 'service') return 0
+  return priceFromCost(
+    productCostPerBasis(product),
+    product.marginPct,
+    product.taxPct ?? defaultTaxPct,
+  )
+}
+
+export function unitLabel(basis: Product['basis'] | QuoteItem['basis']): string {
+  switch (basis) {
+    case 'cm2':
+      return 'cm²'
+    case 'hour':
+      return 'h'
+    case 'fixed':
+      return 'serviço'
+    default:
+      return 'un'
+  }
+}
+
+export function kindLabel(kind: Product['kind']): string {
+  switch (kind) {
+    case 'area':
+      return 'Por área'
+    case 'service':
+      return 'Serviço'
+    default:
+      return 'Unitário'
+  }
+}
+
+export function itemTotal(item: QuoteItem): number {
+  const gross = item.qty * item.unitPrice - item.discount
+  return round(Math.max(gross, 0))
+}
+
+export function itemCostTotal(item: QuoteItem): number {
+  return round(item.qty * item.unitCost)
+}
+
+export interface QuoteTotalsInput {
+  items: QuoteItem[]
+  discount: number
+  shipping: number
+  payment: Quote['payment']
+}
+
+export interface QuoteTotals {
+  itemsSubtotal: number
+  discount: number
+  shipping: number
+  cardFee: number
+  total: number
+  deposit: number
+  balance: number
+  cost: number
+  tax: number
+  profit: number
+  marginPct: number
+}
+
+export function quoteTotals(quote: QuoteTotalsInput, taxPct: number): QuoteTotals {
+  const itemsSubtotal = round(quote.items.reduce((sum, item) => sum + item.total, 0))
+  const cost = round(quote.items.reduce((sum, item) => sum + item.costTotal, 0))
+  const discount = round(clamp(quote.discount, 0, itemsSubtotal))
+  const shipping = round(Math.max(quote.shipping, 0))
+  const base = round(itemsSubtotal - discount + shipping)
+  const cardFee =
+    quote.payment.method === 'card'
+      ? round((base * Math.max(quote.payment.cardFeePct, 0)) / 100)
+      : 0
+  const total = round(base + cardFee)
+  const tax = round((total * taxPct) / 100)
+  const profit = round(total - tax - cost)
+  const deposit = round(clamp(quote.payment.deposit, 0, total))
+  return {
+    itemsSubtotal,
+    discount,
+    shipping,
+    cardFee,
+    total,
+    deposit,
+    balance: round(total - deposit),
+    cost,
+    tax,
+    profit,
+    marginPct: total > 0 ? round((profit / total) * 100, 1) : 0,
+  }
+}
+
+export function quoteItemDetails(item: QuoteItem): string {
+  if (item.kind === 'area' && item.widthCm && item.heightCm) {
+    return `${item.widthCm} × ${item.heightCm} cm · ${round(item.qty).toLocaleString('pt-BR')} cm²`
+  }
+  if (item.basis === 'hour') return `${item.qty} h`
+  if (item.basis === 'fixed') return 'valor fixo'
+  return `${item.qty} ${unitLabel(item.basis)}`
+}

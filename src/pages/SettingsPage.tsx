@@ -1,0 +1,664 @@
+import { useEffect, useState } from 'react'
+import {
+  Building2,
+  Check,
+  Database,
+  Download,
+  HardDrive,
+  ImagePlus,
+  Info,
+  Percent,
+  Save,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { useDataQuery } from '../data/hooks'
+import {
+  countClients,
+  countProducts,
+  countQuotes,
+  getSettings,
+  saveSettings,
+} from '../data/repo'
+import { dataMode } from '../data/store'
+import type { Company, Settings } from '../db/types'
+import {
+  clearAllData,
+  downloadBackup,
+  importBackup,
+} from '../lib/backup'
+import {
+  dateTimeBR,
+  formatCnpjCpf,
+  formatPhone,
+  nowIso,
+  onlyDigits,
+  safeNumber,
+} from '../lib/format'
+import { brl, decimal } from '../lib/format'
+import {
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  Input,
+  PageHeader,
+  Textarea,
+} from '../components/ui'
+
+interface SettingsDraft {
+  company: Company
+  defaults: {
+    taxPct: string
+    marginPct: string
+    hourlyRate: string
+    shippingFee: string
+    validityDays: string
+  }
+}
+
+function toDraft(settings: Settings): SettingsDraft {
+  return {
+    company: { ...settings.company },
+    defaults: {
+      taxPct: String(settings.defaults.taxPct),
+      marginPct: String(settings.defaults.marginPct),
+      hourlyRate: String(settings.defaults.hourlyRate),
+      shippingFee: String(settings.defaults.shippingFee),
+      validityDays: String(settings.defaults.validityDays),
+    },
+  }
+}
+
+async function resizeLogo(file: File, maxSize = 400): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'))
+    reader.readAsDataURL(file)
+  })
+
+  return new Promise<string>((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => {
+      const scale = Math.min(1, maxSize / Math.max(image.width, image.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(image.width * scale))
+      canvas.height = Math.max(1, Math.round(image.height * scale))
+      const context = canvas.getContext('2d')
+      if (!context) {
+        resolve(dataUrl)
+        return
+      }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      resolve(canvas.toDataURL('image/png'))
+    }
+    image.onerror = () => reject(new Error('Arquivo de imagem inválido.'))
+    image.src = dataUrl
+  })
+}
+
+export default function SettingsPage() {
+  const settings = useDataQuery(getSettings, [])
+  const productCount = useDataQuery(countProducts, [])
+  const quoteCount = useDataQuery(countQuotes, [])
+  const clientCount = useDataQuery(countClients, [])
+
+  const [draft, setDraft] = useState<SettingsDraft | null>(null)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [lastBackup, setLastBackup] = useState<string | null>(() =>
+    localStorage.getItem('orcamentos:lastBackup'),
+  )
+  const [storage, setStorage] = useState<{
+    usage: number
+    quota: number
+  } | null>(null)
+
+  useEffect(() => {
+    if (settings && !draft) setDraft(toDraft(settings))
+  }, [settings, draft])
+
+  useEffect(() => {
+    let active = true
+    if (navigator.storage?.estimate) {
+      navigator.storage.estimate().then((estimate) => {
+        if (!active) return
+        setStorage({
+          usage: estimate.usage ?? 0,
+          quota: estimate.quota ?? 0,
+        })
+      }).catch(() => {
+        /* estimativa indisponível */
+      })
+    }
+    return () => {
+      active = false
+    }
+  }, [])
+
+  if (!settings) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <p className="text-sm text-slate-500">Carregando configurações…</p>
+      </div>
+    )
+  }
+
+  const current = draft ?? toDraft(settings)
+
+  function patchCompany(values: Partial<Company>) {
+    setDraft((state) => {
+      const base = state ?? toDraft(settings!)
+      return { ...base, company: { ...base.company, ...values } }
+    })
+  }
+
+  function patchDefaults(values: Partial<SettingsDraft['defaults']>) {
+    setDraft((state) => {
+      const base = state ?? toDraft(settings!)
+      return { ...base, defaults: { ...base.defaults, ...values } }
+    })
+  }
+
+  async function handleSave() {
+    setError('')
+    setMessage('')
+    const company = current.company
+    if (!company.name.trim()) {
+      setError('Informe o nome da empresa.')
+      return
+    }
+    const taxPct = safeNumber(current.defaults.taxPct)
+    const marginPct = safeNumber(current.defaults.marginPct)
+    if (taxPct < 0 || taxPct >= 100) {
+      setError('O imposto padrão deve ficar entre 0% e 99%.')
+      return
+    }
+    if (marginPct < 0 || marginPct >= 100) {
+      setError('A margem padrão deve ficar entre 0% e 99%.')
+      return
+    }
+    if (taxPct + marginPct >= 100) {
+      setError('Margem + imposto padrão precisam ser menores que 100%.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      const next: Settings = {
+        id: 'app',
+        company: {
+          name: company.name.trim(),
+          document: company.document.trim(),
+          phone: onlyDigits(company.phone),
+          email: company.email.trim(),
+          address: company.address.trim(),
+          logo: company.logo,
+        },
+        defaults: {
+          taxPct,
+          marginPct,
+          hourlyRate: Math.max(0, safeNumber(current.defaults.hourlyRate)),
+          shippingFee: Math.max(0, safeNumber(current.defaults.shippingFee)),
+          validityDays: Math.max(
+            1,
+            Math.round(safeNumber(current.defaults.validityDays, 7)),
+          ),
+        },
+        updatedAt: nowIso(),
+      }
+      await saveSettings(next)
+      setDraft(toDraft(next))
+      setMessage('Configurações salvas.')
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Não foi possível salvar.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleLogo(file: File | undefined) {
+    if (!file) return
+    setError('')
+    try {
+      const logo = await resizeLogo(file)
+      patchCompany({ logo })
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Não foi possível usar a imagem.',
+      )
+    }
+  }
+
+  async function handleExport() {
+    setError('')
+    setMessage('')
+    try {
+      await downloadBackup()
+      const stamp = nowIso()
+      localStorage.setItem('orcamentos:lastBackup', stamp)
+      setLastBackup(stamp)
+      setMessage('Backup exportado.')
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Não foi possível exportar.',
+      )
+    }
+  }
+
+  async function handleImport(file: File | undefined) {
+    if (!file) return
+    const confirmed = window.confirm(
+      `Importar este backup?\n\nTodos os dados atuais ${
+        dataMode === 'cloud' ? 'da sua conta' : 'deste navegador'
+      } serão substituídos.`,
+    )
+    if (!confirmed) return
+    setImporting(true)
+    setError('')
+    setMessage('')
+    try {
+      await importBackup(file)
+      window.location.reload()
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Backup inválido.',
+      )
+      setImporting(false)
+    }
+  }
+
+  async function handleClear() {
+    const first = window.confirm(
+      dataMode === 'cloud'
+        ? 'Apagar todos os dados da sua conta?\n\nProdutos, clientes, veículos, orçamentos e configurações serão excluídos.'
+        : 'Apagar todos os dados deste navegador?\n\nProdutos, clientes, veículos e orçamentos serão excluídos.',
+    )
+    if (!first) return
+    const second = window.confirm(
+      'Tem certeza? Esta ação não pode ser desfeita. Exporte um backup antes se precisar.',
+    )
+    if (!second) return
+    await clearAllData()
+    window.location.reload()
+  }
+
+  const storageUsage = storage
+    ? `${(storage.usage / 1024 / 1024).toFixed(2)} MB usados${
+        storage.quota
+          ? ` de ${(storage.quota / 1024 / 1024 / 1024).toFixed(1)} GB disponíveis`
+          : ''
+      }`
+    : 'Calculando…'
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Configurações"
+        subtitle="Dados da empresa, padrões de cálculo e backup."
+        actions={
+          <Button onClick={handleSave} disabled={saving}>
+            <Save className="h-4 w-4" />
+            {saving ? 'Salvando…' : 'Salvar configurações'}
+          </Button>
+        }
+      />
+
+      {message ? (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          <Check className="h-4 w-4" />
+          {message}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <Info className="h-4 w-4" />
+          {error}
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-slate-400" />
+                  Dados da empresa
+                </span>
+              }
+              description="Aparecem no orçamento impresso e na mensagem do WhatsApp."
+            />
+            <div className="grid gap-4 p-5 sm:grid-cols-2">
+              <Field label="Nome / razão social" required>
+                <Input
+                  value={current.company.name}
+                  onChange={(event) =>
+                    patchCompany({ name: event.target.value })
+                  }
+                  placeholder="Ex.: Studio Film Instalações"
+                />
+              </Field>
+              <Field label="CPF / CNPJ">
+                <Input
+                  value={current.company.document}
+                  onChange={(event) =>
+                    patchCompany({ document: event.target.value })
+                  }
+                  onBlur={() =>
+                    patchCompany({
+                      document: formatCnpjCpf(current.company.document),
+                    })
+                  }
+                  placeholder="Opcional"
+                />
+              </Field>
+              <Field label="Telefone / WhatsApp">
+                <Input
+                  value={formatPhone(current.company.phone)}
+                  onChange={(event) =>
+                    patchCompany({ phone: onlyDigits(event.target.value) })
+                  }
+                  placeholder="(11) 99999-9999"
+                  inputMode="tel"
+                />
+              </Field>
+              <Field label="E-mail">
+                <Input
+                  type="email"
+                  value={current.company.email}
+                  onChange={(event) =>
+                    patchCompany({ email: event.target.value })
+                  }
+                  placeholder="contato@empresa.com"
+                />
+              </Field>
+              <Field label="Endereço" className="sm:col-span-2">
+                <Textarea
+                  value={current.company.address}
+                  onChange={(event) =>
+                    patchCompany({ address: event.target.value })
+                  }
+                  placeholder="Rua, número, bairro, cidade — UF"
+                />
+              </Field>
+              <div className="sm:col-span-2">
+                <p className="text-xs font-medium text-slate-700">Logo</p>
+                <div className="mt-2 flex flex-wrap items-center gap-4">
+                  {current.company.logo ? (
+                    <img
+                      src={current.company.logo}
+                      alt="Logo da empresa"
+                      className="h-16 max-w-40 rounded-lg border border-slate-200 bg-white object-contain p-2"
+                    />
+                  ) : (
+                    <div className="flex h-16 w-28 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-400">
+                      <ImagePlus className="h-5 w-5" />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-white px-3 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-50">
+                      <Upload className="h-3.5 w-3.5" />
+                      Escolher imagem
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(event) =>
+                          handleLogo(event.target.files?.[0])
+                        }
+                      />
+                    </label>
+                    {current.company.logo ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => patchCompany({ logo: null })}
+                        className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remover
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  A imagem é redimensionada para até 400px e fica junto do
+                  backup.
+                </p>
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Percent className="h-4 w-4 text-slate-400" />
+                  Padrões de cálculo
+                </span>
+              }
+              description="Usados ao cadastrar itens e criar orçamentos."
+            />
+            <div className="grid gap-4 p-5 sm:grid-cols-2">
+              <Field
+                label="Imposto padrão (%)"
+                hint="MEI/Simples. Entra no divisor do preço."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  max="99"
+                  step="0.5"
+                  value={current.defaults.taxPct}
+                  onChange={(event) =>
+                    patchDefaults({ taxPct: event.target.value })
+                  }
+                />
+              </Field>
+              <Field
+                label="Margem padrão (%)"
+                hint="Margem desejada sobre a venda."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  max="99"
+                  step="0.5"
+                  value={current.defaults.marginPct}
+                  onChange={(event) =>
+                    patchDefaults({ marginPct: event.target.value })
+                  }
+                />
+              </Field>
+              <Field
+                label="Valor da hora (R$)"
+                hint="Sugestão para serviços por hora."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={current.defaults.hourlyRate}
+                  onChange={(event) =>
+                    patchDefaults({ hourlyRate: event.target.value })
+                  }
+                />
+              </Field>
+              <Field
+                label="Deslocamento padrão (R$)"
+                hint="Sugestão preenchida em novos orçamentos."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={current.defaults.shippingFee}
+                  onChange={(event) =>
+                    patchDefaults({ shippingFee: event.target.value })
+                  }
+                />
+              </Field>
+              <Field
+                label="Validade padrão (dias)"
+                hint="Tempo que o orçamento vale."
+              >
+                <Input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={current.defaults.validityDays}
+                  onChange={(event) =>
+                    patchDefaults({ validityDays: event.target.value })
+                  }
+                />
+              </Field>
+              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
+                <p className="font-medium">Como o preço é calculado</p>
+                <p className="mt-1">
+                  preço = custo ÷ (1 − margem − imposto). Com custo{' '}
+                  {brl(100)}, margem {decimal(safeNumber(current.defaults.marginPct))}%
+                  e imposto {decimal(safeNumber(current.defaults.taxPct))}% →{' '}
+                  <strong>
+                    {brl(
+                      100 /
+                        (1 -
+                          (safeNumber(current.defaults.marginPct) +
+                            safeNumber(current.defaults.taxPct)) /
+                            100),
+                    )}
+                  </strong>
+                  .
+                </p>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Database className="h-4 w-4 text-slate-400" />
+                  Backup
+                </span>
+              }
+              description="Leve seus dados para outro navegador ou celular."
+            />
+            <div className="space-y-3 p-5">
+              <Button className="w-full" variant="secondary" onClick={handleExport}>
+                <Download className="h-4 w-4" />
+                Exportar backup (.json)
+              </Button>
+              <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                <Upload className="h-4 w-4" />
+                {importing ? 'Importando…' : 'Importar backup'}
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  disabled={importing}
+                  onChange={(event) => handleImport(event.target.files?.[0])}
+                />
+              </label>
+              <p className="text-xs text-slate-500">
+                A importação substitui todos os dados atuais.
+              </p>
+              {lastBackup ? (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                  Último backup exportado: {dateTimeBR(lastBackup)}
+                </p>
+              ) : null}
+              <div className="border-t border-slate-100 pt-3">
+                <Button
+                  variant="ghost"
+                  className="w-full text-red-600 hover:bg-red-50"
+                  onClick={handleClear}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Apagar todos os dados
+                </Button>
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <HardDrive className="h-4 w-4 text-slate-400" />
+                  Armazenamento
+                </span>
+              }
+            />
+            <div className="space-y-3 p-5 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-500">Modo</span>
+                <span className="text-xs font-medium text-slate-700">
+                  {dataMode === 'cloud' ? 'Nuvem (Supabase)' : 'Este navegador'}
+                </span>
+              </div>
+              {dataMode === 'local' ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500">Uso</span>
+                  <span className="text-xs font-medium text-slate-700">
+                    {storageUsage}
+                  </span>
+                </div>
+              ) : null}
+              <div className="border-t border-slate-100 pt-3">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-slate-50 p-2">
+                    <p className="text-base font-semibold text-slate-900">
+                      {quoteCount ?? 0}
+                    </p>
+                    <p className="text-[10px] text-slate-500">orçamentos</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-2">
+                    <p className="text-base font-semibold text-slate-900">
+                      {productCount ?? 0}
+                    </p>
+                    <p className="text-[10px] text-slate-500">itens</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-2">
+                    <p className="text-base font-semibold text-slate-900">
+                      {clientCount ?? 0}
+                    </p>
+                    <p className="text-[10px] text-slate-500">clientes</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="bg-slate-900 p-5 text-white">
+            <p className="text-sm font-semibold">Sobre este app</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-400">
+              {dataMode === 'cloud'
+                ? 'Versão 1.0 · dados salvos na sua conta, protegidos por login. Exporte um backup de vez em quando por segurança.'
+                : 'Versão 1.0 · dados salvos no IndexedDB deste navegador. Limpar os dados do site apaga tudo — mantenha um backup atualizado.'}
+            </p>
+            <p className="mt-3 text-[11px] text-slate-500">
+              Padrões atuais: imposto {decimal(safeNumber(current.defaults.taxPct), 1)}% ·
+              margem {decimal(safeNumber(current.defaults.marginPct), 1)}% ·
+              validade {current.defaults.validityDays} dia(s)
+            </p>
+          </Card>
+        </div>
+      </div>
+
+      <div className="flex justify-end">
+        <Button onClick={handleSave} disabled={saving}>
+          <Save className="h-4 w-4" />
+          {saving ? 'Salvando…' : 'Salvar configurações'}
+        </Button>
+      </div>
+    </div>
+  )
+}
