@@ -71,6 +71,13 @@ function toDraft(settings: Settings): SettingsDraft {
 }
 
 async function resizeLogo(file: File, maxSize = 400): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Escolha um arquivo de imagem (PNG, JPG ou WebP).')
+  }
+  if (file.size > 6 * 1024 * 1024) {
+    throw new Error('A imagem é muito grande (máximo 6 MB).')
+  }
+
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
@@ -90,6 +97,8 @@ async function resizeLogo(file: File, maxSize = 400): Promise<string> {
         resolve(dataUrl)
         return
       }
+      context.imageSmoothingEnabled = true
+      context.imageSmoothingQuality = 'high'
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
       resolve(canvas.toDataURL('image/png'))
     }
@@ -332,7 +341,7 @@ export default function SettingsPage() {
                   Dados da empresa
                 </span>
               }
-              description="Aparecem no orçamento impresso e na mensagem do WhatsApp."
+              description="Aparecem no orçamento impresso (PDF). A logo entra no topo do documento."
             />
             <div className="grid gap-4 p-5 sm:grid-cols-2">
               <Field label="Nome / razão social" required>
@@ -428,8 +437,10 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  A imagem é redimensionada para até 400px e fica junto do
-                  backup.
+                  PNG com fundo transparente rende melhor. A imagem é reduzida
+                  para até 400 px e fica junto do backup. Depois de escolher,
+                  clique em <strong>Salvar configurações</strong> para aplicar no
+                  PDF.
                 </p>
               </div>
             </div>

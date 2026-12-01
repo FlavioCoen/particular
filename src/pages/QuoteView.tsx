@@ -43,6 +43,7 @@ import {
 } from '../lib/pricing'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
 import { quoteMessage, whatsappLink } from '../lib/whatsapp'
+import { CompanyLogo } from '../components/CompanyLogo'
 import {
   Badge,
   Button,
@@ -91,6 +92,7 @@ export default function QuoteView() {
       taxPct={settings.defaults.taxPct}
       onNavigate={navigate}
       companyName={settings.company.name}
+      companyLogo={settings.company.logo}
       whatsappMessage={quoteMessage(quote, settings)}
     />
   )
@@ -101,12 +103,14 @@ function QuoteDetail({
   taxPct,
   onNavigate,
   companyName,
+  companyLogo,
   whatsappMessage,
 }: {
   quote: Quote
   taxPct: number
   onNavigate: (path: string) => void
   companyName: string
+  companyLogo: string | null
   whatsappMessage: string
 }) {
   const totals = quoteTotals(quote, taxPct)
@@ -605,9 +609,16 @@ function QuoteDetail({
             </div>
           </Card>
 
-          <p className="text-center text-[11px] text-slate-400">
-            {companyName}
-          </p>
+          <div className="flex items-center justify-center gap-2">
+            <CompanyLogo
+              logo={companyLogo}
+              name={companyName}
+              className="h-5 max-w-16 opacity-80"
+            />
+            <p className="text-center text-[11px] text-slate-400">
+              {companyName}
+            </p>
+          </div>
         </aside>
       </div>
     </div>

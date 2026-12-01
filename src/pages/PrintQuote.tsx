@@ -66,11 +66,13 @@ export default function PrintQuote() {
         <header className="flex flex-col gap-4 border-b-2 border-slate-800 pb-5 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
           <div className="flex items-start gap-3">
             {company.logo ? (
-              <img
-                src={company.logo}
-                alt={company.name}
-                className="h-14 max-w-32 object-contain"
-              />
+              <div className="flex h-16 w-28 shrink-0 items-center justify-center sm:h-20 sm:w-36">
+                <img
+                  src={company.logo}
+                  alt={company.name ? `Logo de ${company.name}` : 'Logo da empresa'}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
             ) : null}
             <div>
               <p className="text-lg font-bold leading-tight text-slate-900">

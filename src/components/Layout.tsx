@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
+import { CompanyLogo } from './CompanyLogo'
 import { cn } from './ui'
 import { useDataQuery } from '../data/hooks'
 import { getSettings } from '../data/repo'
@@ -128,6 +129,7 @@ export default function Layout() {
   const settings = useDataQuery(getSettings, [])
   const companyName =
     settings?.company.name ?? profile?.company_name ?? 'Minha Empresa'
+  const companyLogo = settings?.company.logo ?? null
   const hideBottomNav =
     location.pathname.startsWith('/orcamentos/novo') ||
     location.pathname.endsWith('/editar')
@@ -164,9 +166,16 @@ export default function Layout() {
         </div>
         <div className="space-y-2.5 rounded-xl bg-white/5 p-3">
           <div>
-            <p className="truncate text-xs font-medium text-slate-300">
-              {companyName}
-            </p>
+            <div className="flex items-center gap-2">
+              <CompanyLogo
+                logo={companyLogo}
+                name={companyName}
+                className="h-6 max-w-12 shrink-0 rounded bg-white p-0.5"
+              />
+              <p className="truncate text-xs font-medium text-slate-300">
+                {companyName}
+              </p>
+            </div>
             {configured && profile?.email ? (
               <p className="truncate text-[11px] text-slate-500">
                 {profile.email}
@@ -237,6 +246,16 @@ export default function Layout() {
             <div className="space-y-2 px-3">
               {configured ? (
                 <>
+                  <div className="flex items-center gap-2">
+                    <CompanyLogo
+                      logo={companyLogo}
+                      name={companyName}
+                      className="h-5 max-w-10 shrink-0 rounded bg-white p-0.5"
+                    />
+                    <p className="truncate text-[11px] font-medium text-slate-300">
+                      {companyName}
+                    </p>
+                  </div>
                   {profile?.email ? (
                     <p className="truncate text-[11px] text-slate-500">
                       {profile.email}
