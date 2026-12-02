@@ -74,6 +74,8 @@ input[type="number"] {
     margin: 0 !important;
     padding: 0 !important;
     box-shadow: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   tr {

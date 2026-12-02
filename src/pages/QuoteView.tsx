@@ -6,7 +6,9 @@ import {
   Check,
   CircleDollarSign,
   Copy,
+  Download,
   FileText,
+  Loader2,
   MessageCircle,
   Pencil,
   Printer,
@@ -22,7 +24,7 @@ import {
   getSettings,
   updateQuote,
 } from '../data/repo'
-import type { Quote, QuoteStatus } from '../db/types'
+import type { Quote, QuoteStatus, Settings } from '../db/types'
 import {
   brl,
   dateBR,
@@ -42,7 +44,7 @@ import {
   unitLabel,
 } from '../lib/pricing'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
-import { quoteMessage, whatsappLink } from '../lib/whatsapp'
+import { useQuotePdfActions } from '../lib/useQuotePdf'
 import { CompanyLogo } from '../components/CompanyLogo'
 import {
   Badge,
@@ -89,35 +91,31 @@ export default function QuoteView() {
   return (
     <QuoteDetail
       quote={quote}
-      taxPct={settings.defaults.taxPct}
+      settings={settings}
       onNavigate={navigate}
-      companyName={settings.company.name}
-      companyLogo={settings.company.logo}
-      whatsappMessage={quoteMessage(quote, settings)}
     />
   )
 }
 
 function QuoteDetail({
   quote,
-  taxPct,
+  settings,
   onNavigate,
-  companyName,
-  companyLogo,
-  whatsappMessage,
 }: {
   quote: Quote
-  taxPct: number
+  settings: Settings
   onNavigate: (path: string) => void
-  companyName: string
-  companyLogo: string | null
-  whatsappMessage: string
 }) {
+  const taxPct = settings.defaults.taxPct
+  const companyName = settings.company.name
+  const companyLogo = settings.company.logo
   const totals = quoteTotals(quote, taxPct)
   const status = STATUS_META[quote.status]
   const expired =
     (quote.status === 'draft' || quote.status === 'sent') &&
     isExpired(quote.createdAt, quote.validityDays)
+  const { busy, notice, error, downloadPdf, sendWhatsAppPdf } =
+    useQuotePdfActions()
 
   async function updateStatus(next: QuoteStatus) {
     const now = nowIso()
@@ -139,15 +137,7 @@ function QuoteDetail({
   }
 
   async function handleWhatsApp() {
-    const link = whatsappLink(quote.client.phone, whatsappMessage)
-    if (!link) {
-      window.alert(
-        'O cliente não tem telefone cadastrado. Edite o orçamento e informe o WhatsApp.',
-      )
-      return
-    }
-    window.open(link, '_blank', 'noopener,noreferrer')
-    await markSentIfDraft()
+    await sendWhatsAppPdf(quote, settings, markSentIfDraft)
   }
 
   async function handleDuplicate() {
@@ -223,16 +213,47 @@ function QuoteDetail({
             <Link to={`/orcamentos/${quote.id}/imprimir`} target="_blank">
               <Button variant="secondary">
                 <Printer className="h-4 w-4" />
-                Imprimir / PDF
+                Ver / Imprimir
               </Button>
             </Link>
-            <Button variant="success" onClick={handleWhatsApp}>
-              <MessageCircle className="h-4 w-4" />
-              WhatsApp
+            <Button
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() => void downloadPdf(quote, settings)}
+            >
+              {busy === 'download' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              Baixar PDF
+            </Button>
+            <Button
+              variant="success"
+              disabled={busy !== null}
+              onClick={() => void handleWhatsApp()}
+            >
+              {busy === 'whatsapp' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <MessageCircle className="h-4 w-4" />
+              )}
+              Enviar PDF no WhatsApp
             </Button>
           </>
         }
       />
+
+      {notice ? (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          {error}
+        </p>
+      ) : null}
 
       <Card className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -559,9 +580,15 @@ function QuoteDetail({
               quote.payment.installments > 1 ? (
                 <Row
                   label="Parcelas"
-                  value={`${quote.payment.installments}x de ${brl(
-                    totals.total / quote.payment.installments,
-                  )}`}
+                  value={
+                    totals.balance > 0
+                      ? `${quote.payment.installments}x de ${brl(
+                          totals.installmentAmount,
+                        )}${
+                          totals.deposit > 0 ? ' (saldo após o sinal)' : ''
+                        }`
+                      : 'Sinal cobre o total'
+                  }
                 />
               ) : null}
               {totals.deposit > 0 ? (

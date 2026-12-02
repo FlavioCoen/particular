@@ -941,7 +941,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                 label="Parcelas"
                 hint={
                   draft.payment.method === 'card'
-                    ? 'Usado no cálculo do acréscimo.'
+                    ? 'O saldo após o sinal é dividido pelas parcelas.'
                     : undefined
                 }
               >
@@ -963,7 +963,10 @@ function QuoteEditor({ id }: { id: string | null }) {
                   )}
                 </Select>
               </Field>
-              <Field label="Sinal / entrada (R$)">
+              <Field
+                label="Sinal / entrada (R$)"
+                hint="Abatido do saldo antes de parcelar."
+              >
                 <Input
                   type="number"
                   min="0"
@@ -1047,6 +1050,14 @@ function QuoteEditor({ id }: { id: string | null }) {
                     strong
                   />
                 </>
+              ) : null}
+              {draft.payment.method === 'card' &&
+              draft.payment.installments > 1 &&
+              totals.balance > 0 ? (
+                <SummaryRow
+                  label={`Parcela (${draft.payment.installments}x)`}
+                  value={brl(totals.installmentAmount)}
+                />
               ) : null}
             </div>
           </Card>

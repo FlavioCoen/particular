@@ -104,6 +104,8 @@ export interface QuoteTotals {
   total: number
   deposit: number
   balance: number
+  /** Valor de cada parcela, já descontado o sinal. */
+  installmentAmount: number
   cost: number
   tax: number
   profit: number
@@ -124,6 +126,8 @@ export function quoteTotals(quote: QuoteTotalsInput, taxPct: number): QuoteTotal
   const tax = round((total * taxPct) / 100)
   const profit = round(total - tax - cost)
   const deposit = round(clamp(quote.payment.deposit, 0, total))
+  const balance = round(total - deposit)
+  const installments = Math.max(1, Math.round(quote.payment.installments))
   return {
     itemsSubtotal,
     discount,
@@ -131,7 +135,8 @@ export function quoteTotals(quote: QuoteTotalsInput, taxPct: number): QuoteTotal
     cardFee,
     total,
     deposit,
-    balance: round(total - deposit),
+    balance,
+    installmentAmount: round(balance / installments),
     cost,
     tax,
     profit,
