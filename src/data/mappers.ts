@@ -5,9 +5,12 @@ import type {
   PriceBasis,
   Product,
   ProductKind,
+  ProductOptionGroup,
+  ProductVariant,
   Quote,
   QuoteClient,
   QuoteItem,
+  QuoteItemOption,
   QuotePayment,
   QuoteStatus,
   QuoteType,
@@ -37,6 +40,86 @@ function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
 }
 
+function optionGroupsFromJson(value: unknown): ProductOptionGroup[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return []
+    const group = raw as {
+      id?: unknown
+      name?: unknown
+      options?: unknown
+    }
+    const id = text(group.id)
+    const name = text(group.name)
+    if (!id || !name.trim()) return []
+    const options = Array.isArray(group.options)
+      ? group.options.flatMap((rawOption) => {
+          if (!rawOption || typeof rawOption !== 'object') return []
+          const option = rawOption as { id?: unknown; label?: unknown }
+          const optionId = text(option.id)
+          const label = text(option.label)
+          return optionId && label.trim() ? [{ id: optionId, label }] : []
+        })
+      : []
+    return [{ id, name, options }]
+  })
+}
+
+function variantsFromJson(value: unknown): ProductVariant[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return []
+    const variant = raw as {
+      id?: unknown
+      selections?: unknown
+      price?: unknown
+      cost?: unknown
+    }
+    const id = text(variant.id)
+    const selections: Record<string, string> = {}
+    if (variant.selections && typeof variant.selections === 'object') {
+      for (const [groupId, optionId] of Object.entries(variant.selections)) {
+        if (typeof optionId === 'string' && optionId) {
+          selections[groupId] = optionId
+        }
+      }
+    }
+    if (!id || Object.keys(selections).length === 0) return []
+    return [
+      {
+        id,
+        selections,
+        price: num(variant.price),
+        cost: numOrNull(variant.cost),
+      },
+    ]
+  })
+}
+
+function quoteItemOptionsFromJson(value: unknown): QuoteItemOption[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return []
+    const option = raw as {
+      groupId?: unknown
+      groupName?: unknown
+      optionId?: unknown
+      optionLabel?: unknown
+    }
+    const groupId = text(option.groupId)
+    const optionId = text(option.optionId)
+    if (!groupId || !optionId) return []
+    return [
+      {
+        groupId,
+        groupName: text(option.groupName),
+        optionId,
+        optionLabel: text(option.optionLabel),
+      },
+    ]
+  })
+}
+
 /* ------------------------------------------------------------------ */
 /* Produtos                                                            */
 /* ------------------------------------------------------------------ */
@@ -54,6 +137,8 @@ export interface ProductRow {
   tax_pct: number | string | null
   price_override: number | string | null
   roll: Roll | null
+  option_groups: unknown
+  variants: unknown
   description: string
   created_at: string
   updated_at: string
@@ -80,6 +165,8 @@ export function productFromRow(row: ProductRow): Product {
           wastePct: num(roll.wastePct),
         }
       : null,
+    optionGroups: optionGroupsFromJson(row.option_groups),
+    variants: variantsFromJson(row.variants),
     description: row.description ?? '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -100,6 +187,8 @@ export function productToRow(product: Product, ownerId: string): ProductRow {
     tax_pct: product.taxPct,
     price_override: product.priceOverride,
     roll: product.roll,
+    option_groups: product.optionGroups ?? [],
+    variants: product.variants ?? [],
     description: product.description,
     created_at: product.createdAt,
     updated_at: product.updatedAt,
@@ -226,6 +315,8 @@ export interface QuoteItemRow {
   kind: ProductKind
   basis: PriceBasis
   description: string
+  variant_label: string | null
+  variant: unknown
   qty: number | string
   width_cm: number | string | null
   height_cm: number | string | null
@@ -322,6 +413,8 @@ export function quoteItemFromRow(row: QuoteItemRow): QuoteItem {
     kind: row.kind,
     basis: row.basis,
     description: row.description,
+    variantLabel: text(row.variant_label),
+    variant: quoteItemOptionsFromJson(row.variant),
     qty: num(row.qty),
     widthCm: numOrNull(row.width_cm),
     heightCm: numOrNull(row.height_cm),
@@ -347,6 +440,8 @@ export function quoteItemToRow(
     kind: item.kind,
     basis: item.basis,
     description: item.description,
+    variant_label: item.variantLabel ?? '',
+    variant: item.variant && item.variant.length > 0 ? item.variant : null,
     qty: item.qty,
     width_cm: item.widthCm,
     height_cm: item.heightCm,

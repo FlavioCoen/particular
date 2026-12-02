@@ -34,7 +34,12 @@ export function quoteMessage(quote: Quote, settings: Settings): string {
   lines.push('*Itens:*')
   for (const item of quote.items) {
     const details = quoteItemDetails(item)
-    lines.push(`• ${item.description}${details ? ` — ${details}` : ''} — ${brl(item.total)}`)
+    const variant = item.variantLabel?.trim()
+    lines.push(
+      `• ${item.description}${variant ? ` — ${variant}` : ''}${
+        details ? ` — ${details}` : ''
+      } — ${brl(item.total)}`,
+    )
   }
   lines.push('')
   lines.push(`Subtotal: ${brl(totals.itemsSubtotal)}`)

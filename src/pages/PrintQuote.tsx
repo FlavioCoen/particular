@@ -175,6 +175,12 @@ export default function PrintQuote() {
                 <td className="px-2 py-2 align-top">
                   <p className="font-medium text-slate-900">
                     {item.description}
+                    {item.variantLabel?.trim() ? (
+                      <span className="font-normal text-slate-600">
+                        {' '}
+                        — {item.variantLabel}
+                      </span>
+                    ) : null}
                   </p>
                 </td>
                 <td className="px-2 py-2 align-top text-slate-600">

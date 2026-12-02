@@ -151,6 +151,8 @@ create table if not exists public.products (
   tax_pct numeric,
   price_override numeric,
   roll jsonb,
+  option_groups jsonb not null default '[]'::jsonb,
+  variants jsonb not null default '[]'::jsonb,
   description text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -223,6 +225,8 @@ create table if not exists public.quote_items (
   kind text not null check (kind in ('unit', 'area', 'service')),
   basis text not null check (basis in ('unit', 'cm2', 'hour', 'fixed')),
   description text not null,
+  variant_label text not null default '',
+  variant jsonb,
   qty numeric not null default 0,
   width_cm numeric,
   height_cm numeric,
@@ -233,6 +237,21 @@ create table if not exists public.quote_items (
   cost_total numeric not null default 0,
   position integer not null default 0
 );
+
+-- ------------------------------------------------------------
+-- 7.1 Atualizações para bancos já existentes (variações)
+-- ------------------------------------------------------------
+alter table public.products
+  add column if not exists option_groups jsonb not null default '[]'::jsonb;
+alter table public.products
+  add column if not exists variants jsonb not null default '[]'::jsonb;
+alter table public.quote_items
+  add column if not exists variant_label text not null default '';
+alter table public.quote_items
+  add column if not exists variant jsonb;
+
+-- recarrega o cache do PostgREST para reconhecer as novas colunas
+notify pgrst, 'reload schema';
 
 -- ------------------------------------------------------------
 -- 8. Índices

@@ -58,6 +58,12 @@ import {
 } from '../lib/pricing'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
 import {
+  findVariant,
+  productHasVariants,
+  variantLabelFromSelections,
+  variantOptionsFromSelections,
+} from '../lib/variants'
+import {
   Button,
   Card,
   CardHeader,
@@ -625,11 +631,13 @@ function QuoteEditor({ id }: { id: string | null }) {
                               {item.description}
                             </p>
                             <p className="text-xs text-slate-500">
-                              {item.kind === 'area'
-                                ? 'Película · cobrada por cm²'
-                                : item.kind === 'service'
-                                  ? 'Serviço'
-                                  : 'Produto'}
+                              {item.variantLabel?.trim()
+                                ? item.variantLabel
+                                : item.kind === 'area'
+                                  ? 'Película · cobrada por cm²'
+                                  : item.kind === 'service'
+                                    ? 'Serviço'
+                                    : 'Produto'}
                             </p>
                           </td>
                           <td className="py-3 pr-3">
@@ -742,11 +750,13 @@ function QuoteEditor({ id }: { id: string | null }) {
                               {item.description}
                             </p>
                             <p className="text-[11px] text-slate-500">
-                              {item.kind === 'area'
-                                ? 'Película · cobrada por cm²'
-                                : item.kind === 'service'
-                                  ? 'Serviço'
-                                  : 'Produto'}
+                              {item.variantLabel?.trim()
+                                ? item.variantLabel
+                                : item.kind === 'area'
+                                  ? 'Película · cobrada por cm²'
+                                  : item.kind === 'service'
+                                    ? 'Serviço'
+                                    : 'Produto'}
                             </p>
                           </div>
                           <Button
@@ -1168,6 +1178,8 @@ function SummaryRow({
 
 interface AddState {
   productId: string
+  /** Grupo de opção -> opção escolhida. */
+  selections: Record<string, string>
   description: string
   qty: string
   width: string
@@ -1177,6 +1189,7 @@ interface AddState {
 
 const emptyAdd: AddState = {
   productId: '',
+  selections: {},
   description: '',
   qty: '1',
   width: '',
@@ -1203,6 +1216,16 @@ function AddItemPanel({
   const price = safeNumber(add.price)
   const qty = isArea ? area : isFixed ? 1 : safeNumber(add.qty)
   const preview = qty * price
+  const optionGroups = (product?.optionGroups ?? []).filter(
+    (group) => group.options.length > 0,
+  )
+  const hasVariants = Boolean(product && productHasVariants(product))
+  const allOptionsSelected =
+    hasVariants && optionGroups.every((group) => Boolean(add.selections[group.id]))
+  const chosenLabel =
+    hasVariants && allOptionsSelected && product
+      ? variantLabelFromSelections(optionGroups, add.selections)
+      : ''
 
   function selectProduct(productId: string) {
     setError('')
@@ -1218,6 +1241,7 @@ function AddItemPanel({
     const salePrice = productSalePrice(selected, taxPct)
     setAdd({
       productId,
+      selections: {},
       description: selected.name,
       qty: '1',
       width: '',
@@ -1226,6 +1250,29 @@ function AddItemPanel({
         salePrice > 0
           ? String(round(salePrice, selected.kind === 'area' ? 6 : 2))
           : '',
+    })
+  }
+
+  function selectOption(groupId: string, optionId: string) {
+    setAdd((current) => {
+      const selections = { ...current.selections, [groupId]: optionId }
+      const selected = products.find((item) => item.id === current.productId)
+      let nextPrice = current.price
+      if (selected && productHasVariants(selected)) {
+        const groups = selected.optionGroups.filter(
+          (group) => group.options.length > 0,
+        )
+        const complete = groups.every((group) => Boolean(selections[group.id]))
+        if (complete) {
+          const variant = findVariant(selected, selections)
+          if (variant) {
+            nextPrice = String(
+              round(variant.price, selected.kind === 'area' ? 6 : 2),
+            )
+          }
+        }
+      }
+      return { ...current, selections, price: nextPrice }
     })
   }
 
@@ -1248,11 +1295,34 @@ function AddItemPanel({
       return
     }
 
+    let variantLabel = ''
+    let variantOptions: QuoteItem['variant'] = undefined
+    let unitCost = product ? productCostPerBasis(product) : 0
+
+    if (product && hasVariants) {
+      for (const group of optionGroups) {
+        if (!add.selections[group.id]) {
+          setError(`Escolha ${group.name || 'uma opção'}.`)
+          return
+        }
+      }
+      const variant = findVariant(product, add.selections)
+      if (!variant) {
+        setError('Esta combinação não tem preço cadastrado.')
+        return
+      }
+      variantLabel = variantLabelFromSelections(optionGroups, add.selections)
+      variantOptions = variantOptionsFromSelections(
+        optionGroups,
+        add.selections,
+      )
+      unitCost = variant.cost ?? productCostPerBasis(product)
+    }
+
     const kind = product?.kind ?? 'unit'
     const basis: PriceBasis = product?.basis ?? 'unit'
     const widthCm = kind === 'area' ? safeNumber(add.width) : null
     const heightCm = kind === 'area' ? safeNumber(add.height) : null
-    const unitCost = product ? productCostPerBasis(product) : 0
 
     const item: QuoteItem = {
       id: newId(),
@@ -1260,6 +1330,8 @@ function AddItemPanel({
       kind,
       basis,
       description: add.description.trim(),
+      variantLabel,
+      variant: variantOptions,
       qty: kind === 'area' ? (widthCm ?? 0) * (heightCm ?? 0) : qty,
       widthCm,
       heightCm,
@@ -1308,6 +1380,30 @@ function AddItemPanel({
             placeholder="Ex.: Película G20 — vidro traseiro"
           />
         </Field>
+
+        {hasVariants
+          ? optionGroups.map((group) => (
+              <Field
+                key={group.id}
+                label={group.name || 'Opção'}
+                className="sm:col-span-4"
+              >
+                <Select
+                  value={add.selections[group.id] ?? ''}
+                  onChange={(event) =>
+                    selectOption(group.id, event.target.value)
+                  }
+                >
+                  <option value="">Escolher…</option>
+                  {group.options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ))
+          : null}
 
         {isArea ? (
           <>
@@ -1421,7 +1517,10 @@ function AddItemPanel({
             </>
           ) : (
             <>
-              {product ? `${product.description || product.category || 'Item do catálogo'}` : 'Item avulso'}
+              {product
+                ? `${product.description || product.category || 'Item do catálogo'}`
+                : 'Item avulso'}
+              {chosenLabel ? ` · ${chosenLabel}` : ''}
             </>
           )}
         </span>

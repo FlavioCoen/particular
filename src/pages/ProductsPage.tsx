@@ -19,6 +19,7 @@ import {
   productSalePrice,
   unitLabel,
 } from '../lib/pricing'
+import { productHasVariants } from '../lib/variants'
 import { ProductForm } from '../components/ProductForm'
 import {
   Badge,
@@ -163,7 +164,13 @@ export default function ProductsPage() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((product) => {
                   const cost = productCostPerBasis(product)
-                  const price = productSalePrice(product, defaults.taxPct)
+                  const variantCount = productHasVariants(product)
+                    ? product.variants.length
+                    : 0
+                  const price =
+                    variantCount > 0
+                      ? Math.min(...product.variants.map((item) => item.price))
+                      : productSalePrice(product, defaults.taxPct)
                   const tax = product.taxPct ?? defaults.taxPct
                   const margin =
                     price > 0 ? marginFromPrice(price, cost, tax) : 0
@@ -198,6 +205,9 @@ export default function ProductsPage() {
                                 : product.kind === 'service'
                                   ? ` · ${unitLabel(product.basis)}`
                                   : ''}
+                              {variantCount > 0
+                                ? ` · ${variantCount} variações`
+                                : ''}
                             </p>
                           </div>
                         </div>
@@ -214,6 +224,7 @@ export default function ProductsPage() {
                       </td>
                       <td className="px-5 py-3 text-right">
                         <p className="font-semibold text-slate-900">
+                          {variantCount > 0 ? 'a partir de ' : ''}
                           {product.kind === 'area'
                             ? `R$ ${decimal(price, 4)}/cm²`
                             : brl(price)}
@@ -269,7 +280,13 @@ export default function ProductsPage() {
             <div className="divide-y divide-slate-100 md:hidden">
               {filtered.map((product) => {
                 const cost = productCostPerBasis(product)
-                const price = productSalePrice(product, defaults.taxPct)
+                const variantCount = productHasVariants(product)
+                  ? product.variants.length
+                  : 0
+                const price =
+                  variantCount > 0
+                    ? Math.min(...product.variants.map((item) => item.price))
+                    : productSalePrice(product, defaults.taxPct)
                 const tax = product.taxPct ?? defaults.taxPct
                 const margin =
                   price > 0 ? marginFromPrice(price, cost, tax) : 0
@@ -310,10 +327,14 @@ export default function ProductsPage() {
                         <p className="truncate text-xs text-slate-500">
                           {product.category || 'Sem categoria'} ·{' '}
                           {kindLabel(product.kind)}
+                          {variantCount > 0
+                            ? ` · ${variantCount} variações`
+                            : ''}
                         </p>
                         <div className="mt-1.5 flex items-end justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-slate-900">
+                              {variantCount > 0 ? 'a partir de ' : ''}
                               {product.kind === 'area'
                                 ? `R$ ${decimal(price, 4)}/cm²`
                                 : brl(price)}

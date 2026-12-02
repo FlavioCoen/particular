@@ -26,6 +26,28 @@ export interface Roll {
   wastePct: number
 }
 
+export interface ProductOption {
+  id: string
+  label: string
+}
+
+/** Grupo de escolha do produto: Carro, Tecnologia, Canais, Marca... */
+export interface ProductOptionGroup {
+  id: string
+  name: string
+  options: ProductOption[]
+}
+
+export interface ProductVariant {
+  id: string
+  /** Grupo -> opção escolhida. */
+  selections: Record<string, string>
+  /** Preço absoluto na mesma base do produto (un, cm², hora ou serviço). */
+  price: number
+  /** Custo na mesma base; null usa o custo base do produto. */
+  cost: number | null
+}
+
 export interface Product {
   id: string
   name: string
@@ -42,6 +64,10 @@ export interface Product {
   /** Preço de venda por unidade/cm² ou valor do serviço. null = calculado. */
   priceOverride: number | null
   roll: Roll | null
+  /** Grupos de opções (tamanho, tecnologia, marca...). */
+  optionGroups: ProductOptionGroup[]
+  /** Preço fechado de cada combinação de opções. */
+  variants: ProductVariant[]
   description: string
   createdAt: string
   updatedAt: string
@@ -87,12 +113,24 @@ export interface QuoteVehicle {
   color: string
 }
 
+/** Opção escolhida, gravada junto do item para não mudar depois. */
+export interface QuoteItemOption {
+  groupId: string
+  groupName: string
+  optionId: string
+  optionLabel: string
+}
+
 export interface QuoteItem {
   id: string
   productId: string | null
   kind: ProductKind
   basis: PriceBasis
   description: string
+  /** Ex.: "Médio · Cerâmico". Vazio quando o item não tem variações. */
+  variantLabel?: string
+  /** Detalhe de cada grupo escolhido. */
+  variant?: QuoteItemOption[]
   /** Unidades, cm² ou horas, conforme a base. */
   qty: number
   widthCm: number | null

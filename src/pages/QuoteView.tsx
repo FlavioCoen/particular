@@ -414,6 +414,12 @@ function QuoteDetail({
                       <td className="px-5 py-3">
                         <p className="font-medium text-slate-900">
                           {item.description}
+                          {item.variantLabel?.trim() ? (
+                            <span className="font-normal text-slate-600">
+                              {' '}
+                              — {item.variantLabel}
+                            </span>
+                          ) : null}
                         </p>
                         <p className="text-xs text-slate-500">
                           {item.kind === 'area'
@@ -454,6 +460,12 @@ function QuoteDetail({
                 <div key={item.id} className="px-4 py-3">
                   <p className="text-sm font-medium text-slate-900">
                     {item.description}
+                    {item.variantLabel?.trim() ? (
+                      <span className="font-normal text-slate-600">
+                        {' '}
+                        — {item.variantLabel}
+                      </span>
+                    ) : null}
                   </p>
                   <p className="text-xs text-slate-500">
                     {quoteItemDetails(item)}
