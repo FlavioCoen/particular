@@ -4,6 +4,7 @@ import type {
   Defaults,
   PriceBasis,
   Product,
+  ProductCategory,
   ProductKind,
   ProductOptionGroup,
   ProductVariant,
@@ -118,6 +119,29 @@ function quoteItemOptionsFromJson(value: unknown): QuoteItemOption[] {
       },
     ]
   })
+}
+
+function categoriesFromJson(value: unknown): ProductCategory[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return []
+    const category = raw as { id?: unknown; name?: unknown; parentId?: unknown }
+    const id = text(category.id)
+    const name = text(category.name).trim()
+    if (!id || !name) return []
+    const parentId =
+      typeof category.parentId === 'string' && category.parentId
+        ? category.parentId
+        : null
+    return [{ id, name, parentId }]
+  })
+}
+
+function cardFeesFromJson(value: unknown): number[] {
+  const list = Array.isArray(value) ? value : []
+  return Array.from({ length: 12 }, (_, index) =>
+    Math.max(0, num(list[index])),
+  )
 }
 
 /* ------------------------------------------------------------------ */
@@ -355,6 +379,8 @@ function paymentFromJson(value: Partial<QuotePayment> | null): QuotePayment {
     installments: num(value?.installments, 1),
     deposit: num(value?.deposit),
     cardFeePct: num(value?.cardFeePct),
+    passCardFee:
+      typeof value?.passCardFee === 'boolean' ? value.passCardFee : true,
   }
 }
 
@@ -484,6 +510,8 @@ export function settingsFromRow(row: SettingsRow): Settings {
       hourlyRate: num(defaults.hourlyRate),
       shippingFee: num(defaults.shippingFee),
       validityDays: num(defaults.validityDays, 7),
+      cardFees: cardFeesFromJson(defaults.cardFees),
+      categories: categoriesFromJson(defaults.categories),
     },
     updatedAt: row.updated_at,
   }

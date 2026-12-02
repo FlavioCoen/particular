@@ -4,17 +4,16 @@ import { Calculator, Info, Plus, Trash2 } from 'lucide-react'
 import { newId } from '../db/db'
 import { saveProduct } from '../data/repo'
 import type {
-  Defaults,
   PriceBasis,
   Product,
+  ProductCategory,
   ProductKind,
   ProductOptionGroup,
   ProductVariant,
 } from '../db/types'
 import { brl, decimal, nowIso, safeNumber } from '../lib/format'
 import {
-  marginFromPrice,
-  priceFromCost,
+  productSalePrice,
   rollCostPerCm2,
   round,
 } from '../lib/pricing'
@@ -22,6 +21,7 @@ import {
   productCombinations,
   variantKey,
 } from '../lib/variants'
+import { categorySelectOptions } from '../lib/categories'
 import {
   Button,
   Field,
@@ -50,8 +50,6 @@ interface ProductFormState {
   basis: PriceBasis
   active: boolean
   cost: string
-  marginPct: string
-  taxPct: string
   priceOverride: string
   useRoll: boolean
   rollWidthM: string
@@ -91,10 +89,7 @@ function variantMapsFromProduct(product: Product | null): {
   return { prices, costs }
 }
 
-function initialState(
-  product: Product | null,
-  defaults: Defaults,
-): ProductFormState {
+function initialState(product: Product | null): ProductFormState {
   if (!product) {
     return {
       name: '',
@@ -103,8 +98,6 @@ function initialState(
       basis: 'unit',
       active: true,
       cost: '',
-      marginPct: String(defaults.marginPct),
-      taxPct: '',
       priceOverride: '',
       useRoll: false,
       rollWidthM: '',
@@ -118,6 +111,8 @@ function initialState(
     }
   }
   const variantMaps = variantMapsFromProduct(product)
+  const suggestedPrice =
+    product.priceOverride === null ? productSalePrice(product, 0) : 0
   return {
     name: product.name,
     category: product.category,
@@ -125,10 +120,12 @@ function initialState(
     basis: product.basis,
     active: product.active,
     cost: product.kind === 'area' && product.roll ? '' : String(product.cost),
-    marginPct: String(product.marginPct),
-    taxPct: product.taxPct === null ? '' : String(product.taxPct),
     priceOverride:
-      product.priceOverride === null ? '' : String(product.priceOverride),
+      product.priceOverride !== null
+        ? String(product.priceOverride)
+        : suggestedPrice > 0
+          ? String(round(suggestedPrice, product.kind === 'area' ? 4 : 2))
+          : '',
     useRoll: product.kind === 'area' && Boolean(product.roll),
     rollWidthM: product.roll ? String(product.roll.widthCm / 100) : '',
     rollLengthM: product.roll ? String(product.roll.lengthCm / 100) : '',
@@ -150,16 +147,16 @@ const kindOptions: Array<{ value: ProductKind; label: string; hint: string }> = 
 export function ProductForm({
   open,
   product,
-  defaults,
+  categories,
   onClose,
 }: {
   open: boolean
   product: Product | null
-  defaults: Defaults
+  categories: ProductCategory[]
   onClose: () => void
 }) {
   const [form, setForm] = useState<ProductFormState>(() =>
-    initialState(product, defaults),
+    initialState(product),
   )
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -167,11 +164,11 @@ export function ProductForm({
 
   useEffect(() => {
     if (open) {
-      setForm(initialState(product, defaults))
+      setForm(initialState(product))
       setShowCosts((product?.variants ?? []).some((item) => item.cost !== null))
       setError('')
     }
-  }, [open, product, defaults])
+  }, [open, product])
 
   function patch(values: Partial<ProductFormState>) {
     setForm((current) => ({ ...current, ...values }))
@@ -255,9 +252,6 @@ export function ProductForm({
     })
   }
 
-  const taxPct = form.taxPct === '' ? defaults.taxPct : safeNumber(form.taxPct)
-  const marginPct = safeNumber(form.marginPct)
-
   const rollCost = useMemo(() => {
     if (!form.useRoll) return 0
     return rollCostPerCm2({
@@ -273,17 +267,9 @@ export function ProductForm({
       ? rollCost
       : safeNumber(form.cost)
 
-  const computedPrice =
-    form.kind === 'service'
-      ? 0
-      : priceFromCost(baseCost, marginPct, taxPct)
-
-  const salePrice =
-    form.priceOverride === ''
-      ? computedPrice
-      : safeNumber(form.priceOverride)
-
-  const realMargin = marginFromPrice(salePrice, baseCost, taxPct)
+  const salePrice = safeNumber(form.priceOverride)
+  const profitValue = salePrice - baseCost
+  const profitPct = salePrice > 0 ? (profitValue / salePrice) * 100 : 0
 
   const priceDecimals = form.kind === 'area' ? 4 : 2
   const basePriceText =
@@ -305,6 +291,11 @@ export function ProductForm({
     options: group.options,
   }))
   const combinations = productCombinations(comboGroups)
+  const categoryOptions = categorySelectOptions(categories)
+  const legacyCategory =
+    form.category && !categoryOptions.some((option) => option.value === form.category)
+      ? form.category
+      : ''
 
   function priceFor(key: string): string {
     return Object.prototype.hasOwnProperty.call(form.variantPrices, key)
@@ -425,19 +416,12 @@ export function ProductForm({
     }
 
     if (form.optionGroups.length === 0) {
-      if (form.kind !== 'service' && form.priceOverride === '') {
-        if (marginPct + taxPct >= 100) {
-          setError('Margem + imposto precisam ser menores que 100%.')
-          return
-        }
-        if (baseCost <= 0) {
-          setError('Informe o custo para calcular o preço de venda.')
-          return
-        }
-      }
-
-      if (form.kind === 'service' && salePrice <= 0) {
-        setError('Informe o preço de venda do serviço.')
+      if (salePrice <= 0) {
+        setError(
+          form.kind === 'service'
+            ? 'Informe o preço de venda do serviço.'
+            : 'Informe o preço de venda.',
+        )
         return
       }
     }
@@ -466,13 +450,9 @@ export function ProductForm({
         category: form.category.trim(),
         active: form.active,
         cost: kind === 'area' && roll ? rollCostPerCm2(roll) : baseCost,
-        marginPct:
-          kind === 'service'
-            ? Math.round(realMargin * 10) / 10
-            : marginPct,
-        taxPct: form.taxPct === '' ? null : safeNumber(form.taxPct),
-        priceOverride:
-          form.priceOverride === '' ? null : safeNumber(form.priceOverride),
+        marginPct: Math.round(profitPct * 10) / 10,
+        taxPct: null,
+        priceOverride: salePrice > 0 ? salePrice : null,
         roll,
         optionGroups: normalizedGroups,
         variants,
@@ -547,20 +527,28 @@ export function ProductForm({
               autoFocus
             />
           </Field>
-          <Field label="Categoria" htmlFor="product-category" hint="Opcional">
-            <Input
+          <Field
+            label="Categoria"
+            htmlFor="product-category"
+            hint="Categoria › subcategoria. Gerencie em Produtos › Categorias."
+          >
+            <Select
               id="product-category"
               value={form.category}
               onChange={(event) => patch({ category: event.target.value })}
-              placeholder="Ex.: Películas"
-              list="product-categories"
-            />
-            <datalist id="product-categories">
-              <option value="Películas" />
-              <option value="Instalação" />
-              <option value="Acessórios" />
-              <option value="Serviços" />
-            </datalist>
+            >
+              <option value="">Sem categoria</option>
+              {legacyCategory ? (
+                <option value={legacyCategory}>
+                  {legacyCategory} (categoria antiga)
+                </option>
+              ) : null}
+              {categoryOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
           </Field>
         </div>
 
@@ -659,7 +647,7 @@ export function ProductForm({
           </div>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           {form.kind === 'area' ? (
             form.useRoll ? (
               <div className="space-y-1.5">
@@ -670,7 +658,18 @@ export function ProductForm({
                   {rollCost > 0 ? `R$ ${decimal(rollCost, 4)}` : '—'}
                 </div>
               </div>
-            ) : null
+            ) : (
+              <Field label="Custo por cm² (R$)">
+                <Input
+                  type="number"
+                  step="0.0001"
+                  min="0"
+                  value={form.cost}
+                  onChange={(event) => patch({ cost: event.target.value })}
+                  placeholder="0,0022"
+                />
+              </Field>
+            )
           ) : (
             <Field
               label={
@@ -693,20 +692,31 @@ export function ProductForm({
             </Field>
           )}
 
-          {form.kind !== 'service' ? (
-            <Field label="Margem desejada (%)">
-              <Input
-                type="number"
-                step="0.5"
-                min="0"
-                max="99"
-                value={form.marginPct}
-                onChange={(event) =>
-                  patch({ marginPct: event.target.value })
-                }
-              />
-            </Field>
-          ) : (
+          <Field
+            label={
+              form.kind === 'area'
+                ? 'Preço de venda por cm² (R$)'
+                : form.kind === 'service'
+                  ? form.basis === 'hour'
+                    ? 'Valor da hora (R$)'
+                    : 'Valor do serviço (R$)'
+                  : 'Preço de venda (R$)'
+            }
+            hint="Preço cobrado do cliente."
+          >
+            <Input
+              type="number"
+              step={form.kind === 'area' ? '0.0001' : '0.01'}
+              min="0"
+              value={form.priceOverride}
+              onChange={(event) =>
+                patch({ priceOverride: event.target.value })
+              }
+              placeholder={form.kind === 'area' ? '0,0000' : '0,00'}
+            />
+          </Field>
+
+          {form.kind === 'service' ? (
             <Field label="Cobrança">
               <Select
                 value={form.basis}
@@ -718,92 +728,46 @@ export function ProductForm({
                 <option value="fixed">Valor fixo</option>
               </Select>
             </Field>
-          )}
-
-          <Field
-            label="Imposto (%)"
-            hint={form.taxPct === '' ? `Padrão: ${defaults.taxPct}%` : undefined}
-          >
-            <Input
-              type="number"
-              step="0.5"
-              min="0"
-              max="99"
-              value={form.taxPct}
-              onChange={(event) => patch({ taxPct: event.target.value })}
-              placeholder={String(defaults.taxPct)}
-            />
-          </Field>
+          ) : null}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label={
-              form.kind === 'area'
-                ? 'Preço de venda por cm² (R$)'
-                : form.kind === 'service'
-                  ? form.basis === 'hour'
-                    ? 'Valor da hora (R$)'
-                    : 'Valor do serviço (R$)'
-                  : 'Preço de venda (R$)'
-            }
-            hint={
-              form.kind === 'service'
-                ? 'Preço cobrado do cliente.'
-                : 'Deixe vazio para calcular automaticamente.'
-            }
-          >
-            <Input
-              type="number"
-              step="0.0001"
-              min="0"
-              value={form.priceOverride}
-              onChange={(event) =>
-                patch({ priceOverride: event.target.value })
-              }
-              placeholder={
-                form.kind === 'service'
-                  ? '0,00'
-                  : computedPrice > 0
-                    ? decimal(computedPrice, form.kind === 'area' ? 4 : 2)
-                    : '0,00'
-              }
-            />
-          </Field>
-
-          <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-blue-700">
-              <Calculator className="h-3.5 w-3.5" />
-              Resultado
-            </div>
-            <dl className="mt-2 space-y-1 text-xs text-blue-900">
-              {form.kind === 'area' ? (
-                <>
-                  <div className="flex justify-between gap-3">
-                    <dt>Venda por cm²</dt>
-                    <dd className="font-semibold">
-                      R$ {decimal(salePrice, 4)}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <dt>Equivalente por m²</dt>
-                    <dd className="font-semibold">
-                      {brl(salePrice * 10000)}
-                    </dd>
-                  </div>
-                </>
-              ) : (
-                <div className="flex justify-between gap-3">
-                  <dt>Preço de venda</dt>
-                  <dd className="font-semibold">{brl(salePrice)}</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-3">
-                <dt>Margem real</dt>
-                <dd className="font-semibold">{decimal(realMargin, 1)}%</dd>
-              </div>
-            </dl>
+        <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-blue-700">
+            <Calculator className="h-3.5 w-3.5" />
+            Resultado
           </div>
+          <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-blue-900 sm:grid-cols-2">
+            <div className="flex justify-between gap-3">
+              <dt>{form.kind === 'area' ? 'Venda por cm²' : 'Preço de venda'}</dt>
+              <dd className="font-semibold">
+                {form.kind === 'area'
+                  ? `R$ ${decimal(salePrice, 4)}`
+                  : brl(salePrice)}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt>Custo</dt>
+              <dd className="font-semibold">
+                {form.kind === 'area'
+                  ? `R$ ${decimal(baseCost, 4)}`
+                  : brl(baseCost)}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt>Lucro</dt>
+              <dd className="font-semibold">{brl(profitValue)}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt>Lucro sobre a venda</dt>
+              <dd className="font-semibold">{decimal(profitPct, 1)}%</dd>
+            </div>
+            {form.kind === 'area' ? (
+              <div className="flex justify-between gap-3 sm:col-span-2">
+                <dt>Equivalente por m²</dt>
+                <dd className="font-semibold">{brl(salePrice * 10000)}</dd>
+              </div>
+            ) : null}
+          </dl>
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4">

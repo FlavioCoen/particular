@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   Building2,
   Check,
+  CreditCard,
   Database,
   Download,
   HardDrive,
@@ -35,7 +36,7 @@ import {
   onlyDigits,
   safeNumber,
 } from '../lib/format'
-import { brl, decimal } from '../lib/format'
+import { decimal } from '../lib/format'
 import {
   Button,
   Card,
@@ -54,6 +55,7 @@ interface SettingsDraft {
     hourlyRate: string
     shippingFee: string
     validityDays: string
+    cardFees: string[]
   }
 }
 
@@ -66,6 +68,9 @@ function toDraft(settings: Settings): SettingsDraft {
       hourlyRate: String(settings.defaults.hourlyRate),
       shippingFee: String(settings.defaults.shippingFee),
       validityDays: String(settings.defaults.validityDays),
+      cardFees: Array.from({ length: 12 }, (_, index) =>
+        String(settings.defaults.cardFees?.[index] ?? 0),
+      ),
     },
   }
 }
@@ -183,15 +188,14 @@ export default function SettingsPage() {
     const taxPct = safeNumber(current.defaults.taxPct)
     const marginPct = safeNumber(current.defaults.marginPct)
     if (taxPct < 0 || taxPct >= 100) {
-      setError('O imposto padrão deve ficar entre 0% e 99%.')
+      setError('O imposto estimado deve ficar entre 0% e 99%.')
       return
     }
-    if (marginPct < 0 || marginPct >= 100) {
-      setError('A margem padrão deve ficar entre 0% e 99%.')
-      return
-    }
-    if (taxPct + marginPct >= 100) {
-      setError('Margem + imposto padrão precisam ser menores que 100%.')
+    const cardFees = Array.from({ length: 12 }, (_, index) =>
+      Math.max(0, safeNumber(current.defaults.cardFees[index])),
+    )
+    if (cardFees.some((fee) => fee >= 100)) {
+      setError('As taxas do cartão devem ficar entre 0% e 99%.')
       return
     }
 
@@ -216,6 +220,8 @@ export default function SettingsPage() {
             1,
             Math.round(safeNumber(current.defaults.validityDays, 7)),
           ),
+          cardFees,
+          categories: settings?.defaults.categories ?? [],
         },
         updatedAt: nowIso(),
       }
@@ -454,12 +460,12 @@ export default function SettingsPage() {
                   Padrões de cálculo
                 </span>
               }
-              description="Usados ao cadastrar itens e criar orçamentos."
+              description="Imposto estimado e valores usados nos orçamentos."
             />
             <div className="grid gap-4 p-5 sm:grid-cols-2">
               <Field
-                label="Imposto padrão (%)"
-                hint="MEI/Simples. Entra no divisor do preço."
+                label="Imposto estimado (%)"
+                hint="Usado somente na análise interna do orçamento."
               >
                 <Input
                   type="number"
@@ -469,21 +475,6 @@ export default function SettingsPage() {
                   value={current.defaults.taxPct}
                   onChange={(event) =>
                     patchDefaults({ taxPct: event.target.value })
-                  }
-                />
-              </Field>
-              <Field
-                label="Margem padrão (%)"
-                hint="Margem desejada sobre a venda."
-              >
-                <Input
-                  type="number"
-                  min="0"
-                  max="99"
-                  step="0.5"
-                  value={current.defaults.marginPct}
-                  onChange={(event) =>
-                    patchDefaults({ marginPct: event.target.value })
                   }
                 />
               </Field>
@@ -529,24 +520,60 @@ export default function SettingsPage() {
                   }
                 />
               </Field>
-              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
-                <p className="font-medium">Como o preço é calculado</p>
+              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800 sm:col-span-2">
+                <p className="font-medium">Como o preço do produto funciona</p>
                 <p className="mt-1">
-                  preço = custo ÷ (1 − margem − imposto). Com custo{' '}
-                  {brl(100)}, margem {decimal(safeNumber(current.defaults.marginPct))}%
-                  e imposto {decimal(safeNumber(current.defaults.taxPct))}% →{' '}
-                  <strong>
-                    {brl(
-                      100 /
-                        (1 -
-                          (safeNumber(current.defaults.marginPct) +
-                            safeNumber(current.defaults.taxPct)) /
-                            100),
-                    )}
-                  </strong>
-                  .
+                  No cadastro do item você informa o <strong>custo</strong> e o{' '}
+                  <strong>preço de venda</strong>. O sistema mostra o lucro em
+                  reais e o lucro % sobre a venda. O imposto acima é apenas uma
+                  estimativa para a análise interna do orçamento.
                 </p>
               </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-slate-400" />
+                  Taxas do cartão
+                </span>
+              }
+              description="Juros cobrados pela administradora em cada quantidade de parcelas."
+            />
+            <div className="p-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {current.defaults.cardFees.map((fee, index) => (
+                  <Field key={index} label={`${index + 1}x (%)`}>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="99"
+                      step="0.01"
+                      value={fee}
+                      onChange={(event) =>
+                        patchDefaults({
+                          cardFees: current.defaults.cardFees.map(
+                            (currentFee, currentIndex) =>
+                              currentIndex === index
+                                ? event.target.value
+                                : currentFee,
+                          ),
+                        })
+                      }
+                      placeholder="0,00"
+                    />
+                  </Field>
+                ))}
+              </div>
+              <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-[11px] text-blue-800">
+                No orçamento, ao escolher cartão e as parcelas, o total é
+                recalculado automaticamente. O checkbox{' '}
+                <strong>Repassar juros do cartão ao cliente</strong> liga ou
+                desliga o repasse. O PDF do cliente mostra somente a forma de
+                pagamento — nunca a taxa ou os juros.
+              </p>
             </div>
           </Card>
         </div>
@@ -656,9 +683,13 @@ export default function SettingsPage() {
                 : 'Versão 1.0 · dados salvos no IndexedDB deste navegador. Limpar os dados do site apaga tudo — mantenha um backup atualizado.'}
             </p>
             <p className="mt-3 text-[11px] text-slate-500">
-              Padrões atuais: imposto {decimal(safeNumber(current.defaults.taxPct), 1)}% ·
-              margem {decimal(safeNumber(current.defaults.marginPct), 1)}% ·
-              validade {current.defaults.validityDays} dia(s)
+              Padrões atuais: imposto estimado{' '}
+              {decimal(safeNumber(current.defaults.taxPct), 1)}% · validade{' '}
+              {current.defaults.validityDays} dia(s) ·{' '}
+              {current.defaults.cardFees.filter(
+                (fee) => safeNumber(fee) > 0,
+              ).length}{' '}
+              parcela(s) com juros cadastrados
             </p>
           </Card>
         </div>

@@ -21,6 +21,7 @@ import {
 } from '../lib/pricing'
 import { productHasVariants } from '../lib/variants'
 import { ProductForm } from '../components/ProductForm'
+import { CategoryManager } from '../components/CategoryManager'
 import {
   Badge,
   Button,
@@ -45,8 +46,10 @@ export default function ProductsPage() {
   const [kind, setKind] = useState<'all' | ProductKind>('all')
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
+  const [categoriesOpen, setCategoriesOpen] = useState(false)
 
   const defaults = settings?.defaults ?? DEFAULT_DEFAULTS
+  const categories = defaults.categories ?? []
   const list = products ?? []
   const term = fold(search)
 
@@ -87,10 +90,16 @@ export default function ProductsPage() {
         title="Catálogo"
         subtitle={`${list.length} item(ns) · produtos, películas e serviços`}
         actions={
-          <Button onClick={openNew}>
-            <Plus className="h-4 w-4" />
-            Novo item
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => setCategoriesOpen(true)}>
+              <Layers className="h-4 w-4" />
+              Categorias
+            </Button>
+            <Button onClick={openNew}>
+              <Plus className="h-4 w-4" />
+              Novo item
+            </Button>
+          </div>
         }
       />
 
@@ -171,9 +180,8 @@ export default function ProductsPage() {
                     variantCount > 0
                       ? Math.min(...product.variants.map((item) => item.price))
                       : productSalePrice(product, defaults.taxPct)
-                  const tax = product.taxPct ?? defaults.taxPct
                   const margin =
-                    price > 0 ? marginFromPrice(price, cost, tax) : 0
+                    price > 0 ? marginFromPrice(price, cost, 0) : 0
                   return (
                     <tr key={product.id} className="hover:bg-slate-50">
                       <td className="px-5 py-3">
@@ -287,9 +295,8 @@ export default function ProductsPage() {
                   variantCount > 0
                     ? Math.min(...product.variants.map((item) => item.price))
                     : productSalePrice(product, defaults.taxPct)
-                const tax = product.taxPct ?? defaults.taxPct
                 const margin =
-                  price > 0 ? marginFromPrice(price, cost, tax) : 0
+                  price > 0 ? marginFromPrice(price, cost, 0) : 0
                 return (
                   <div key={product.id} className="px-4 py-3.5">
                     <div className="flex items-start gap-3">
@@ -379,8 +386,16 @@ export default function ProductsPage() {
       <ProductForm
         open={formOpen}
         product={editing}
-        defaults={defaults}
+        categories={categories}
         onClose={() => setFormOpen(false)}
+      />
+
+      <CategoryManager
+        open={categoriesOpen}
+        categories={categories}
+        products={list}
+        settings={settings ?? null}
+        onClose={() => setCategoriesOpen(false)}
       />
     </div>
   )

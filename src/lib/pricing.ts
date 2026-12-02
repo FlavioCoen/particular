@@ -26,6 +26,16 @@ export function marginFromPrice(price: number, cost: number, taxPct: number): nu
   return ((price * (1 - taxPct / 100) - cost) / price) * 100
 }
 
+/** Taxa da tabela para a quantidade de parcelas (1x = índice 0). */
+export function cardFeePctFor(
+  fees: number[] | undefined,
+  installments: number,
+): number {
+  const index = Math.max(1, Math.round(installments)) - 1
+  const value = fees?.[index]
+  return Number.isFinite(value) ? Math.max(0, value as number) : 0
+}
+
 export function rollCostPerCm2(roll: {
   widthCm: number
   lengthCm: number
@@ -119,7 +129,7 @@ export function quoteTotals(quote: QuoteTotalsInput, taxPct: number): QuoteTotal
   const shipping = round(Math.max(quote.shipping, 0))
   const base = round(itemsSubtotal - discount + shipping)
   const cardFee =
-    quote.payment.method === 'card'
+    quote.payment.method === 'card' && quote.payment.passCardFee !== false
       ? round((base * Math.max(quote.payment.cardFeePct, 0)) / 100)
       : 0
   const total = round(base + cardFee)

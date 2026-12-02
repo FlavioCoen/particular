@@ -25,6 +25,7 @@ import type {
   PaymentMethod,
   PriceBasis,
   Product,
+  ProductCategory,
   Quote,
   QuoteClient,
   QuoteItem,
@@ -48,6 +49,7 @@ import {
 } from '../lib/format'
 import { PAYMENT_META } from '../lib/labels'
 import {
+  cardFeePctFor,
   itemCostTotal,
   itemTotal,
   productCostPerBasis,
@@ -56,6 +58,7 @@ import {
   round,
   unitLabel,
 } from '../lib/pricing'
+import { categoryChildren, productsInCategory } from '../lib/categories'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
 import {
   findVariant,
@@ -115,6 +118,7 @@ function emptyDraft(settings: Settings): QuoteDraft {
       installments: 1,
       deposit: 0,
       cardFeePct: 0,
+      passCardFee: true,
     },
     createdAt: nowIso(),
   }
@@ -172,6 +176,8 @@ function QuoteEditor({ id }: { id: string | null }) {
   }, [settings, existingQuery, existing, id, draft])
 
   const taxPct = settings?.defaults.taxPct ?? 0
+  const cardFees = settings?.defaults.cardFees ?? []
+  const categories = settings?.defaults.categories ?? []
 
   const totals = useMemo(() => {
     if (!draft) return null
@@ -242,6 +248,59 @@ function QuoteEditor({ id }: { id: string | null }) {
         ? { ...current, payment: { ...current.payment, ...values } }
         : current,
     )
+  }
+
+  function changePaymentMethod(method: PaymentMethod) {
+    setDraft((current) => {
+      if (!current) return current
+      const pass = current.payment.passCardFee !== false
+      return {
+        ...current,
+        payment: {
+          ...current.payment,
+          method,
+          cardFeePct:
+            method === 'card' && pass
+              ? cardFeePctFor(cardFees, current.payment.installments)
+              : 0,
+        },
+      }
+    })
+  }
+
+  function changeInstallments(installments: number) {
+    setDraft((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        payment: {
+          ...current.payment,
+          installments,
+          cardFeePct:
+            current.payment.method === 'card' &&
+            current.payment.passCardFee !== false
+              ? cardFeePctFor(cardFees, installments)
+              : 0,
+        },
+      }
+    })
+  }
+
+  function changePassCardFee(passCardFee: boolean) {
+    setDraft((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        payment: {
+          ...current.payment,
+          passCardFee,
+          cardFeePct:
+            passCardFee && current.payment.method === 'card'
+              ? cardFeePctFor(cardFees, current.payment.installments)
+              : 0,
+        },
+      }
+    })
   }
 
   function changeType(type: QuoteType) {
@@ -370,6 +429,7 @@ function QuoteEditor({ id }: { id: string | null }) {
           installments: Math.max(1, Math.round(draft.payment.installments)),
           deposit: Math.max(0, draft.payment.deposit),
           cardFeePct: Math.max(0, draft.payment.cardFeePct),
+          passCardFee: draft.payment.passCardFee !== false,
         },
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
@@ -602,6 +662,7 @@ function QuoteEditor({ id }: { id: string | null }) {
             <div className="p-5">
               <AddItemPanel
                 products={activeProducts}
+                categories={categories}
                 taxPct={taxPct}
                 onAdd={addItem}
               />
@@ -925,9 +986,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                 <Select
                   value={draft.payment.method}
                   onChange={(event) =>
-                    patchPayment({
-                      method: event.target.value as PaymentMethod,
-                    })
+                    changePaymentMethod(event.target.value as PaymentMethod)
                   }
                 >
                   {Object.entries(PAYMENT_META).map(([value, meta]) => (
@@ -948,9 +1007,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                 <Select
                   value={draft.payment.installments}
                   onChange={(event) =>
-                    patchPayment({
-                      installments: safeNumber(event.target.value, 1),
-                    })
+                    changeInstallments(safeNumber(event.target.value, 1))
                   }
                   disabled={draft.payment.method !== 'card'}
                 >
@@ -977,23 +1034,50 @@ function QuoteEditor({ id }: { id: string | null }) {
                   }
                 />
               </Field>
-              <Field
-                label="Taxa de cartão (%)"
-                hint="Acréscimo aplicado ao total no cartão."
-              >
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={draft.payment.cardFeePct}
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  checked={draft.payment.passCardFee !== false}
                   onChange={(event) =>
-                    patchPayment({
-                      cardFeePct: safeNumber(event.target.value),
-                    })
+                    changePassCardFee(event.target.checked)
                   }
-                  disabled={draft.payment.method !== 'card'}
                 />
-              </Field>
+                <span>
+                  <span className="block text-sm font-medium text-slate-800">
+                    Repassar juros do cartão ao cliente
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    Desmarcado: valor normal (à vista). Marcado: aplica
+                    automaticamente a tabela de taxas conforme as parcelas. O
+                    PDF mostra apenas a forma de pagamento.
+                  </span>
+                </span>
+              </label>
+
+              {draft.payment.method === 'card' ? (
+                <p className="text-[11px] text-slate-500 sm:col-span-2">
+                  Taxa da tabela para {draft.payment.installments}x:{' '}
+                  <strong className="text-slate-700">
+                    {decimal(
+                      cardFeePctFor(
+                        cardFees,
+                        draft.payment.installments,
+                      ),
+                      2,
+                    )}
+                    %
+                  </strong>
+                  {draft.payment.installments > 1 &&
+                  cardFeePctFor(cardFees, draft.payment.installments) === 0 ? (
+                    <> — cadastre a taxa em Configurações › Taxas do cartão.</>
+                  ) : null}
+                  {draft.payment.passCardFee === false
+                    ? ' (não repassada ao cliente)'
+                    : null}
+                </p>
+              ) : null}
               <Field label="Observações" className="sm:col-span-2">
                 <Textarea
                   value={draft.notes}
@@ -1210,15 +1294,46 @@ const emptyAdd: AddState = {
 
 function AddItemPanel({
   products,
+  categories,
   taxPct,
   onAdd,
 }: {
   products: Product[]
+  categories: ProductCategory[]
   taxPct: number
   onAdd: (item: QuoteItem) => void
 }) {
   const [add, setAdd] = useState<AddState>(emptyAdd)
+  const [categoryPath, setCategoryPath] = useState<string[]>([])
   const [error, setError] = useState('')
+
+  const selectedCategoryId =
+    categoryPath.length > 0 ? categoryPath[categoryPath.length - 1] : null
+  const visibleProducts = productsInCategory(
+    products,
+    categories,
+    selectedCategoryId,
+  )
+
+  const categoryLevels: ProductCategory[][] = []
+  if (categories.length > 0) {
+    categoryLevels.push(categoryChildren(categories, null))
+    for (const categoryId of categoryPath) {
+      const children = categoryChildren(categories, categoryId)
+      if (children.length === 0) break
+      categoryLevels.push(children)
+    }
+  }
+
+  function changeCategory(index: number, categoryId: string) {
+    setCategoryPath((current) => {
+      const next = current.slice(0, index)
+      if (categoryId) next.push(categoryId)
+      return next
+    })
+    setAdd(emptyAdd)
+    setError('')
+  }
 
   const product = products.find((item) => item.id === add.productId) ?? null
   const isArea = product?.kind === 'area'
@@ -1365,13 +1480,41 @@ function AddItemPanel({
         Adicionar item
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-12">
-        <Field label="Do catálogo" className="sm:col-span-5">
+        {categoryLevels.map((level, index) => (
+          <Field
+            key={index}
+            label={index === 0 ? 'Categoria' : `Subcategoria ${index}`}
+            className="sm:col-span-4"
+          >
+            <Select
+              value={categoryPath[index] ?? ''}
+              onChange={(event) =>
+                changeCategory(index, event.target.value)
+              }
+            >
+              <option value="">
+                {index === 0 ? 'Todas as categorias' : 'Todas'}
+              </option>
+              {level.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ))}
+
+        <Field
+          label="Produto / serviço"
+          className={categoryLevels.length > 0 ? 'sm:col-span-4' : 'sm:col-span-5'}
+          hint="“Item avulso” serve para produto ou serviço urgente, na pressa ou não cadastrado."
+        >
           <Select
             value={add.productId}
             onChange={(event) => selectProduct(event.target.value)}
           >
-            <option value="">Item avulso</option>
-            {products.map((item) => (
+            <option value="">Item avulso / urgente (não cadastrado)</option>
+            {visibleProducts.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
                 {item.kind === 'area' ? ' (cm²)' : ''}
@@ -1379,7 +1522,10 @@ function AddItemPanel({
             ))}
           </Select>
         </Field>
-        <Field label="Descrição no orçamento" className="sm:col-span-7">
+        <Field
+          label="Descrição no orçamento"
+          className={categoryLevels.length > 0 ? 'sm:col-span-8' : 'sm:col-span-7'}
+        >
           <Input
             value={add.description}
             onChange={(event) =>
@@ -1391,6 +1537,13 @@ function AddItemPanel({
             placeholder="Ex.: Película G20 — vidro traseiro"
           />
         </Field>
+
+        {selectedCategoryId && visibleProducts.length === 0 ? (
+          <p className="text-[11px] text-amber-700 sm:col-span-12">
+            Nenhum produto cadastrado nessa categoria. Cadastre em Produtos ou
+            use o item avulso.
+          </p>
+        ) : null}
 
         {hasVariants
           ? optionGroups.map((group) => (

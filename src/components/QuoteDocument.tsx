@@ -500,12 +500,6 @@ export function QuoteDocument({
                   value={brl(totals.shipping)}
                 />
               ) : null}
-              {totals.cardFee > 0 ? (
-                <SummaryRow
-                  label="Acréscimo cartão:"
-                  value={brl(totals.cardFee)}
-                />
-              ) : null}
               {totals.discount > 0 ? (
                 <SummaryRow
                   label="Desconto:"

@@ -15,6 +15,8 @@ export const DEFAULT_DEFAULTS: Defaults = {
   hourlyRate: 60,
   shippingFee: 0,
   validityDays: 7,
+  cardFees: Array.from({ length: 12 }, () => 0),
+  categories: [],
 }
 
 export function createDefaultSettings(): Settings {

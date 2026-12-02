@@ -48,11 +48,19 @@ export interface ProductVariant {
   cost: number | null
 }
 
+/** Nó da árvore Categoria > Subcategoria > Produto (profundidade livre). */
+export interface ProductCategory {
+  id: string
+  name: string
+  parentId: string | null
+}
+
 export interface Product {
   id: string
   name: string
   kind: ProductKind
   basis: PriceBasis
+  /** Caminho completo da categoria, ex.: "Amplificadores > Banda". */
   category: string
   active: boolean
   /** Custo por unidade (unit), por cm² (area) ou custo interno (service). */
@@ -152,6 +160,8 @@ export interface QuotePayment {
   deposit: number
   /** Taxa de cartão em %, aplicada sobre o total. */
   cardFeePct: number
+  /** Repassar ao cliente os juros da tabela de cartão. */
+  passCardFee: boolean
 }
 
 export interface Quote {
@@ -193,6 +203,10 @@ export interface Defaults {
   hourlyRate: number
   shippingFee: number
   validityDays: number
+  /** Taxa da administradora por parcela: índice 0 = 1x, índice 1 = 2x... */
+  cardFees: number[]
+  /** Árvore de categorias do catálogo. */
+  categories: ProductCategory[]
 }
 
 export interface Settings {
