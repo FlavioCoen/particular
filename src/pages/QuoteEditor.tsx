@@ -58,7 +58,12 @@ import {
   round,
   unitLabel,
 } from '../lib/pricing'
-import { categoryChildren, productsInCategory } from '../lib/categories'
+import {
+  brandNamesForCategory,
+  productsInPath,
+  rootCategories,
+  splitCategoryPath,
+} from '../lib/categories'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
 import {
   findVariant,
@@ -1304,33 +1309,25 @@ function AddItemPanel({
   onAdd: (item: QuoteItem) => void
 }) {
   const [add, setAdd] = useState<AddState>(emptyAdd)
-  const [categoryPath, setCategoryPath] = useState<string[]>([])
+  const [rootPath, setRootPath] = useState('')
+  const [brand, setBrand] = useState('')
   const [error, setError] = useState('')
 
-  const selectedCategoryId =
-    categoryPath.length > 0 ? categoryPath[categoryPath.length - 1] : null
-  const visibleProducts = productsInCategory(
-    products,
-    categories,
-    selectedCategoryId,
-  )
+  const roots = rootCategories(categories)
+  const brands = rootPath
+    ? brandNamesForCategory(categories, rootPath, products)
+    : []
+  const visibleProducts = productsInPath(products, rootPath, brand)
 
-  const categoryLevels: ProductCategory[][] = []
-  if (categories.length > 0) {
-    categoryLevels.push(categoryChildren(categories, null))
-    for (const categoryId of categoryPath) {
-      const children = categoryChildren(categories, categoryId)
-      if (children.length === 0) break
-      categoryLevels.push(children)
-    }
+  function changeCategory(nextRoot: string) {
+    setRootPath(nextRoot)
+    setBrand('')
+    setAdd(emptyAdd)
+    setError('')
   }
 
-  function changeCategory(index: number, categoryId: string) {
-    setCategoryPath((current) => {
-      const next = current.slice(0, index)
-      if (categoryId) next.push(categoryId)
-      return next
-    })
+  function changeBrand(nextBrand: string) {
+    setBrand(nextBrand)
     setAdd(emptyAdd)
     setError('')
   }
@@ -1365,10 +1362,18 @@ function AddItemPanel({
       return
     }
     const salePrice = productSalePrice(selected, taxPct)
+    const brandName = splitCategoryPath(selected.category).brand
+    const description =
+      brandName &&
+      !selected.name
+        .toLocaleLowerCase('pt-BR')
+        .startsWith(brandName.toLocaleLowerCase('pt-BR'))
+        ? `${brandName} ${selected.name}`
+        : selected.name
     setAdd({
       productId,
       selections: {},
-      description: selected.name,
+      description,
       qty: '1',
       width: '',
       height: '',
@@ -1480,33 +1485,39 @@ function AddItemPanel({
         Adicionar item
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-12">
-        {categoryLevels.map((level, index) => (
-          <Field
-            key={index}
-            label={index === 0 ? 'Categoria' : `Subcategoria ${index}`}
-            className="sm:col-span-4"
+        <Field label="Categoria" className="sm:col-span-4">
+          <Select
+            value={rootPath}
+            onChange={(event) => changeCategory(event.target.value)}
           >
-            <Select
-              value={categoryPath[index] ?? ''}
-              onChange={(event) =>
-                changeCategory(index, event.target.value)
-              }
-            >
-              <option value="">
-                {index === 0 ? 'Todas as categorias' : 'Todas'}
+            <option value="">Todas as categorias</option>
+            {roots.map((category) => (
+              <option key={category.id} value={category.path}>
+                {category.name}
               </option>
-              {level.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
+            ))}
+          </Select>
+        </Field>
+
+        {rootPath ? (
+          <Field label="Marca" className="sm:col-span-4">
+            <Select
+              value={brand}
+              onChange={(event) => changeBrand(event.target.value)}
+            >
+              <option value="">Todas as marcas</option>
+              {brands.map((name) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </Select>
           </Field>
-        ))}
+        ) : null}
 
         <Field
-          label="Produto / serviço"
-          className={categoryLevels.length > 0 ? 'sm:col-span-4' : 'sm:col-span-5'}
+          label="Modelo / produto"
+          className={rootPath ? 'sm:col-span-4' : 'sm:col-span-8'}
           hint="“Item avulso” serve para produto ou serviço urgente, na pressa ou não cadastrado."
         >
           <Select
@@ -1522,10 +1533,7 @@ function AddItemPanel({
             ))}
           </Select>
         </Field>
-        <Field
-          label="Descrição no orçamento"
-          className={categoryLevels.length > 0 ? 'sm:col-span-8' : 'sm:col-span-7'}
-        >
+        <Field label="Descrição no orçamento" className="sm:col-span-9">
           <Input
             value={add.description}
             onChange={(event) =>
@@ -1538,10 +1546,10 @@ function AddItemPanel({
           />
         </Field>
 
-        {selectedCategoryId && visibleProducts.length === 0 ? (
+        {rootPath && visibleProducts.length === 0 ? (
           <p className="text-[11px] text-amber-700 sm:col-span-12">
-            Nenhum produto cadastrado nessa categoria. Cadastre em Produtos ou
-            use o item avulso.
+            Nenhum produto cadastrado nessa categoria/marca. Cadastre em
+            Produtos ou use o item avulso.
           </p>
         ) : null}
 

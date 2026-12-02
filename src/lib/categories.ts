@@ -125,3 +125,68 @@ export function categorySelectOptions(categories: ProductCategory[]): Array<{
     depth: node.depth,
   }))
 }
+
+/** Categorias de primeiro nível (o que o lojista chama de "categoria"). */
+export function rootCategories(categories: ProductCategory[]): CategoryNode[] {
+  return flattenCategories(categories).filter((node) => node.depth === 0)
+}
+
+/**
+ * Separa o caminho salvo no produto em categoria (primeiro nível) e marca.
+ * Ex.: "Amplificador > Taramps" → { root: "Amplificador", brand: "Taramps" }.
+ */
+export function splitCategoryPath(path: string): {
+  root: string
+  brand: string
+} {
+  const parts = path
+    .split(CATEGORY_SEPARATOR)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  return {
+    root: parts[0] ?? '',
+    brand: parts.slice(1).join(CATEGORY_SEPARATOR),
+  }
+}
+
+/**
+ * Marcas de uma categoria: subcategorias cadastradas + marcas que já
+ * aparecem nos produtos (para funcionar mesmo sem cadastro prévio).
+ */
+export function brandNamesForCategory(
+  categories: ProductCategory[],
+  rootPath: string,
+  products: Product[] = [],
+): string[] {
+  const names = new Set<string>()
+  const root = flattenCategories(categories).find(
+    (node) => node.depth === 0 && node.path === rootPath,
+  )
+  if (root) {
+    for (const child of categoryChildren(categories, root.id)) {
+      names.add(child.name)
+    }
+  }
+  for (const product of products) {
+    const parsed = splitCategoryPath(product.category)
+    if (parsed.root === rootPath && parsed.brand) names.add(parsed.brand)
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+}
+
+/** Produtos da categoria (e da marca, quando informada). */
+export function productsInPath(
+  products: Product[],
+  rootPath: string,
+  brand = '',
+): Product[] {
+  if (!rootPath) return products
+  const prefix = brand
+    ? `${rootPath}${CATEGORY_SEPARATOR}${brand}`
+    : rootPath
+  return products.filter(
+    (product) =>
+      product.category === prefix ||
+      product.category.startsWith(`${prefix}${CATEGORY_SEPARATOR}`),
+  )
+}

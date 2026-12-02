@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Calculator, Info, Plus, Trash2 } from 'lucide-react'
+import {
+  Calculator,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { newId } from '../db/db'
-import { saveProduct } from '../data/repo'
+import { saveProduct, saveSettings } from '../data/repo'
 import type {
   PriceBasis,
   Product,
@@ -10,6 +17,7 @@ import type {
   ProductKind,
   ProductOptionGroup,
   ProductVariant,
+  Settings,
 } from '../db/types'
 import { brl, decimal, nowIso, safeNumber } from '../lib/format'
 import {
@@ -21,7 +29,13 @@ import {
   productCombinations,
   variantKey,
 } from '../lib/variants'
-import { categorySelectOptions } from '../lib/categories'
+import {
+  brandNamesForCategory,
+  CATEGORY_SEPARATOR,
+  flattenCategories,
+  rootCategories,
+  splitCategoryPath,
+} from '../lib/categories'
 import {
   Button,
   Field,
@@ -46,6 +60,7 @@ interface GroupDraft {
 interface ProductFormState {
   name: string
   category: string
+  brand: string
   kind: ProductKind
   basis: PriceBasis
   active: boolean
@@ -89,11 +104,15 @@ function variantMapsFromProduct(product: Product | null): {
   return { prices, costs }
 }
 
-function initialState(product: Product | null): ProductFormState {
+function initialState(
+  product: Product | null,
+  categories: ProductCategory[],
+): ProductFormState {
   if (!product) {
     return {
       name: '',
       category: '',
+      brand: '',
       kind: 'unit',
       basis: 'unit',
       active: true,
@@ -113,9 +132,13 @@ function initialState(product: Product | null): ProductFormState {
   const variantMaps = variantMapsFromProduct(product)
   const suggestedPrice =
     product.priceOverride === null ? productSalePrice(product, 0) : 0
+  const parsedCategory = splitCategoryPath(product.category)
+  const rootPaths = new Set(rootCategories(categories).map((node) => node.path))
+  const knownRoot = rootPaths.has(parsedCategory.root)
   return {
     name: product.name,
-    category: product.category,
+    category: knownRoot ? parsedCategory.root : product.category,
+    brand: knownRoot ? parsedCategory.brand : '',
     kind: product.kind,
     basis: product.basis,
     active: product.active,
@@ -148,26 +171,38 @@ export function ProductForm({
   open,
   product,
   categories,
+  settings,
   onClose,
 }: {
   open: boolean
   product: Product | null
   categories: ProductCategory[]
+  settings: Settings | null
   onClose: () => void
 }) {
   const [form, setForm] = useState<ProductFormState>(() =>
-    initialState(product),
+    initialState(product, categories),
   )
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
   const [showCosts, setShowCosts] = useState(false)
+  const [showVariations, setShowVariations] = useState(false)
+  const saveMode = useRef<'close' | 'next'>('close')
 
   useEffect(() => {
     if (open) {
-      setForm(initialState(product))
+      const initial = initialState(product, categories)
+      setForm(initial)
       setShowCosts((product?.variants ?? []).some((item) => item.cost !== null))
+      setShowVariations((product?.optionGroups ?? []).length > 0)
       setError('')
+      setNotice('')
+      saveMode.current = 'close'
     }
+    // A lista de categorias é lida só ao abrir; recarregar no meio do
+    // cadastro apagaria o que o usuário digitou.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product])
 
   function patch(values: Partial<ProductFormState>) {
@@ -291,11 +326,16 @@ export function ProductForm({
     options: group.options,
   }))
   const combinations = productCombinations(comboGroups)
-  const categoryOptions = categorySelectOptions(categories)
+  const rootCategoryNodes = rootCategories(categories)
   const legacyCategory =
-    form.category && !categoryOptions.some((option) => option.value === form.category)
+    form.category &&
+    !rootCategoryNodes.some((node) => node.path === form.category)
       ? form.category
       : ''
+  const brandOptions =
+    form.category && !legacyCategory
+      ? brandNamesForCategory(categories, form.category)
+      : []
 
   function priceFor(key: string): string {
     return Object.prototype.hasOwnProperty.call(form.variantPrices, key)
@@ -324,12 +364,43 @@ export function ProductForm({
     patch({ variantPrices: prices })
   }
 
+  async function ensureBrandCategory(rootPath: string, brandName: string) {
+    if (!settings || !rootPath || !brandName) return
+    const currentCategories = settings.defaults.categories ?? []
+    const root = flattenCategories(currentCategories).find(
+      (node) => node.depth === 0 && node.path === rootPath,
+    )
+    if (!root) return
+    const exists = currentCategories.some(
+      (category) =>
+        category.parentId === root.id &&
+        category.name.toLowerCase() === brandName.toLowerCase(),
+    )
+    if (exists) return
+    await saveSettings({
+      ...settings,
+      defaults: {
+        ...settings.defaults,
+        categories: [
+          ...currentCategories,
+          { id: newId(), name: brandName, parentId: root.id },
+        ],
+      },
+      updatedAt: nowIso(),
+    })
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError('')
+    setNotice('')
 
     if (!form.name.trim()) {
-      setError('Informe o nome do produto ou serviço.')
+      setError('Informe o modelo ou nome do produto.')
+      return
+    }
+    if (form.brand.trim().includes('>')) {
+      setError('Não use ">" no nome da marca.')
       return
     }
 
@@ -442,12 +513,26 @@ export function ProductForm({
             }
           : null
 
+      const rootPath = form.category.trim()
+      const brand = form.brand.trim()
+      const finalCategory = !rootPath
+        ? ''
+        : legacyCategory
+          ? rootPath
+          : brand
+            ? `${rootPath}${CATEGORY_SEPARATOR}${brand}`
+            : rootPath
+
+      if (!legacyCategory) {
+        await ensureBrandCategory(rootPath, brand)
+      }
+
       const saved: Product = {
         id: product?.id ?? newId(),
         name: form.name.trim(),
         kind,
         basis,
-        category: form.category.trim(),
+        category: finalCategory,
         active: form.active,
         cost: kind === 'area' && roll ? rollCostPerCm2(roll) : baseCost,
         marginPct: Math.round(profitPct * 10) / 10,
@@ -462,6 +547,23 @@ export function ProductForm({
       }
 
       await saveProduct(saved)
+
+      if (saveMode.current === 'next' && !product) {
+        saveMode.current = 'close'
+        setForm((current) => ({
+          ...initialState(null, categories),
+          category: current.category,
+          brand: current.brand,
+          kind: current.kind,
+          basis: current.basis,
+          active: current.active,
+        }))
+        setShowVariations(false)
+        setShowCosts(false)
+        setNotice('Modelo salvo. Adicione o próximo.')
+        return
+      }
+
       onClose()
     } catch (cause) {
       setError(
@@ -476,16 +578,36 @@ export function ProductForm({
     <Modal
       open={open}
       onClose={onClose}
-      title={product ? 'Editar item' : 'Novo item'}
-      description="Produto, película ou serviço do catálogo."
+      title={product ? 'Editar produto' : 'Novo produto'}
+      description="Categoria → marca → modelo. Informe também custo e preço de venda."
       size="lg"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" form="product-form" disabled={saving}>
-            {saving ? 'Salvando…' : 'Salvar item'}
+          {!product ? (
+            <Button
+              variant="secondary"
+              type="submit"
+              form="product-form"
+              disabled={saving}
+              onClick={() => {
+                saveMode.current = 'next'
+              }}
+            >
+              Salvar e adicionar outro
+            </Button>
+          ) : null}
+          <Button
+            type="submit"
+            form="product-form"
+            disabled={saving}
+            onClick={() => {
+              saveMode.current = 'close'
+            }}
+          >
+            {saving ? 'Salvando…' : 'Salvar'}
           </Button>
         </>
       }
@@ -518,24 +640,17 @@ export function ProductForm({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Nome" htmlFor="product-name" required>
-            <Input
-              id="product-name"
-              value={form.name}
-              onChange={(event) => patch({ name: event.target.value })}
-              placeholder="Ex.: Película automotiva G20"
-              autoFocus
-            />
-          </Field>
           <Field
             label="Categoria"
             htmlFor="product-category"
-            hint="Categoria › subcategoria. Gerencie em Produtos › Categorias."
+            hint="Ex.: Amplificador, TV, Película."
           >
             <Select
               id="product-category"
               value={form.category}
-              onChange={(event) => patch({ category: event.target.value })}
+              onChange={(event) =>
+                patch({ category: event.target.value, brand: '' })
+              }
             >
               <option value="">Sem categoria</option>
               {legacyCategory ? (
@@ -543,12 +658,49 @@ export function ProductForm({
                   {legacyCategory} (categoria antiga)
                 </option>
               ) : null}
-              {categoryOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
+              {rootCategoryNodes.map((node) => (
+                <option key={node.id} value={node.path}>
+                  {node.name}
                 </option>
               ))}
             </Select>
+          </Field>
+          <Field
+            label="Marca"
+            htmlFor="product-brand"
+            hint={
+              legacyCategory
+                ? 'Selecione uma categoria nova para usar marca.'
+                : 'A marca vira uma subcategoria automaticamente.'
+            }
+          >
+            <Input
+              id="product-brand"
+              value={form.brand}
+              onChange={(event) => patch({ brand: event.target.value })}
+              placeholder="Ex.: Taramps, Banda, JBL"
+              list="product-brand-options"
+              disabled={!form.category || Boolean(legacyCategory)}
+            />
+            <datalist id="product-brand-options">
+              {brandOptions.map((brand) => (
+                <option key={brand} value={brand} />
+              ))}
+            </datalist>
+          </Field>
+          <Field
+            label="Modelo / nome"
+            htmlFor="product-name"
+            required
+            className="sm:col-span-2"
+          >
+            <Input
+              id="product-name"
+              value={form.name}
+              onChange={(event) => patch({ name: event.target.value })}
+              placeholder="Ex.: 400x4 3.000W ou G20"
+              autoFocus
+            />
           </Field>
         </div>
 
@@ -770,11 +922,35 @@ export function ProductForm({
           </dl>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+        <div className="rounded-lg border border-slate-200 bg-slate-50/60">
+          <button
+            type="button"
+            onClick={() => setShowVariations((current) => !current)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+          >
+            <span>
+              <span className="block text-xs font-semibold text-slate-800">
+                Variações (opcional)
+              </span>
+              <span className="block text-[11px] text-slate-500">
+                {form.optionGroups.length > 0
+                  ? `${form.optionGroups.length} grupo(s) de opções`
+                  : 'Tamanho, cor, tecnologia… deixe fechado se não usar.'}
+              </span>
+            </span>
+            {showVariations ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+            )}
+          </button>
+
+          {showVariations ? (
+          <div className="border-t border-slate-200 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-slate-800">
-                Variações do produto
+                Grupos de opções
               </p>
               <p className="mt-0.5 max-w-lg text-[11px] text-slate-500">
                 Ex.: grupo <strong>Carro</strong> (Pequeno, Médio, Grande) e
@@ -980,6 +1156,8 @@ export function ProductForm({
               </p>
             </div>
           ) : null}
+          </div>
+          ) : null}
         </div>
 
         <Field label="Observações" htmlFor="product-description">
@@ -1000,6 +1178,12 @@ export function ProductForm({
           />
           Item ativo no catálogo
         </label>
+
+        {notice ? (
+          <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+            {notice}
+          </p>
+        ) : null}
 
         {error ? (
           <p className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">

@@ -309,7 +309,7 @@ export function CategoryManager({
                     </p>
                     {childCount > 0 ? (
                       <p className="text-[11px] text-slate-400">
-                        {childCount} subcategoria(s)
+                        {childCount} marca(s) / subcategoria(s)
                       </p>
                     ) : null}
                   </div>
@@ -365,8 +365,8 @@ export function CategoryManager({
     <Modal
       open={open}
       onClose={onClose}
-      title="Categorias do catálogo"
-      description="Monte a árvore Categoria › Subcategoria. Você pode criar quantos níveis precisar."
+      title="Categorias e marcas"
+      description="Crie a categoria (ex.: Amplificador, TV). As marcas entram como subcategorias automaticamente ao cadastrar produtos."
       size="md"
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -376,15 +376,20 @@ export function CategoryManager({
     >
       <div className="space-y-4">
         <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-[11px] text-blue-800">
-          Exemplo: <strong>Amplificador de Potência</strong> ›{' '}
-          <strong>Banda</strong>. Depois cadastre os modelos como produtos dentro
-          de <strong>Banda</strong>. No orçamento você escolhe a categoria, a
-          marca e só aparecem os modelos daquela marca.
+          <p>
+            <strong>Categoria:</strong> Amplificador · <strong>Marca:</strong>{' '}
+            Taramps · <strong>Modelo:</strong> 400x4
+          </p>
+          <p className="mt-1">
+            Crie só a categoria aqui. Ao cadastrar um produto, informe a marca —
+            ela aparece automaticamente como subcategoria e no menu do
+            orçamento.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Categorias
+            Categorias e marcas
           </p>
           <Button
             type="button"

@@ -20,6 +20,7 @@ import {
   unitLabel,
 } from '../lib/pricing'
 import { productHasVariants } from '../lib/variants'
+import { flattenCategories } from '../lib/categories'
 import { ProductForm } from '../components/ProductForm'
 import { CategoryManager } from '../components/CategoryManager'
 import {
@@ -47,9 +48,11 @@ export default function ProductsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [categoriesOpen, setCategoriesOpen] = useState(false)
+  const [selectedPath, setSelectedPath] = useState('')
 
   const defaults = settings?.defaults ?? DEFAULT_DEFAULTS
   const categories = defaults.categories ?? []
+  const categoryNodes = flattenCategories(categories)
   const list = products ?? []
   const term = fold(search)
 
@@ -57,14 +60,30 @@ export default function ProductsPage() {
     () =>
       list.filter((product) => {
         if (kind !== 'all' && product.kind !== kind) return false
+        if (
+          selectedPath &&
+          product.category !== selectedPath &&
+          !product.category.startsWith(`${selectedPath} > `)
+        ) {
+          return false
+        }
         if (!term) return true
         return (
           fold(product.name).includes(term) ||
           fold(product.category).includes(term)
         )
       }),
-    [list, kind, term],
+    [list, kind, term, selectedPath],
   )
+
+  function countFor(path: string): number {
+    if (!path) return list.length
+    return list.filter(
+      (product) =>
+        product.category === path ||
+        product.category.startsWith(`${path} > `),
+    ).length
+  }
 
   function openNew() {
     setEditing(null)
@@ -130,7 +149,82 @@ export default function ProductsPage() {
         </div>
       </Card>
 
-      <Card className="overflow-hidden">
+      <div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+        <Card className="hidden self-start p-3 lg:block">
+          <div className="flex items-center justify-between gap-2 px-2 py-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Categorias
+            </p>
+            {selectedPath ? (
+              <button
+                type="button"
+                onClick={() => setSelectedPath('')}
+                className="text-[11px] font-medium text-blue-600 hover:underline"
+              >
+                Limpar
+              </button>
+            ) : null}
+          </div>
+          <nav className="mt-1 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedPath('')}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm transition',
+                selectedPath === ''
+                  ? 'bg-blue-50 font-semibold text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-50',
+              )}
+            >
+              <span>Todas</span>
+              <span className="text-[11px] text-slate-400">{list.length}</span>
+            </button>
+            {categoryNodes.map((node) => (
+              <button
+                key={node.id}
+                type="button"
+                onClick={() => setSelectedPath(node.path)}
+                style={{ paddingLeft: 8 + node.depth * 14 }}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-lg py-2 pr-2 text-left text-sm transition',
+                  selectedPath === node.path
+                    ? 'bg-blue-50 font-semibold text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-50',
+                )}
+              >
+                <span className="truncate">{node.name}</span>
+                <span className="shrink-0 text-[11px] text-slate-400">
+                  {countFor(node.path)}
+                </span>
+              </button>
+            ))}
+          </nav>
+        </Card>
+
+        <div className="space-y-4">
+          <Card className="p-3 lg:hidden">
+            <label
+              htmlFor="catalog-category"
+              className="text-xs font-medium text-slate-700"
+            >
+              Categoria / marca
+            </label>
+            <Select
+              id="catalog-category"
+              value={selectedPath}
+              onChange={(event) => setSelectedPath(event.target.value)}
+              className="mt-1"
+            >
+              <option value="">Todas as categorias</option>
+              {categoryNodes.map((node) => (
+                <option key={node.id} value={node.path}>
+                  {`${'— '.repeat(node.depth)}${node.name}`}
+                </option>
+              ))}
+            </Select>
+          </Card>
+
+          <Card className="overflow-hidden">
         {filtered.length === 0 ? (
           <EmptyState
             icon={<Package className="h-5 w-5" />}
@@ -381,12 +475,15 @@ export default function ProductsPage() {
             </div>
           </>
         )}
-      </Card>
+          </Card>
+        </div>
+      </div>
 
       <ProductForm
         open={formOpen}
         product={editing}
         categories={categories}
+        settings={settings ?? null}
         onClose={() => setFormOpen(false)}
       />
 
