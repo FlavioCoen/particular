@@ -62,14 +62,14 @@ export default function PrintQuote() {
   return (
     <div className="print-root min-h-screen bg-slate-200 px-3 py-6 sm:px-6">
       <div className="no-print mx-auto mb-4 max-w-[210mm] space-y-2 px-1 sm:px-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <Link to={`/orcamentos/${currentQuote.id}`}>
             <Button variant="secondary">
               <ArrowLeft className="h-4 w-4" />
               Voltar
             </Button>
           </Link>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             <Button
               variant="secondary"
               disabled={busy !== null}
@@ -98,9 +98,12 @@ export default function PrintQuote() {
               ) : (
                 <MessageCircle className="h-4 w-4" />
               )}
-              Enviar PDF no WhatsApp
+              WhatsApp PDF
             </Button>
-            <Button onClick={() => window.print()}>
+            <Button
+              className="col-span-2 sm:col-span-1"
+              onClick={() => window.print()}
+            >
               <Printer className="h-4 w-4" />
               Imprimir
             </Button>

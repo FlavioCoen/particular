@@ -47,11 +47,11 @@ function SectionCard({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-lg border border-[#1E4D8C]/40 bg-white',
+        'flex flex-col overflow-hidden rounded-lg border border-[#1E4D8C]/40 bg-white',
         className,
       )}
     >
-      <div className="bg-[#0B3D75] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-white">
+      <div className="shrink-0 bg-[#0B3D75] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-white">
         {title}
       </div>
       {children}
@@ -84,6 +84,7 @@ function ItemsSection({
   descriptionHeader,
   qtyHeader,
   priceHeader,
+  fixedA4,
 }: {
   title: string
   items: QuoteItem[]
@@ -92,18 +93,19 @@ function ItemsSection({
   descriptionHeader: string
   qtyHeader: string
   priceHeader: string
+  fixedA4: boolean
 }) {
   return (
     <SectionCard title={title}>
-      <div className="overflow-x-auto">
+      <div className={fixedA4 ? 'block' : 'hidden sm:block'}>
         <table className="w-full border-collapse text-left text-[11px]">
           <thead>
             <tr className="border-b border-[#CBD5E1] bg-[#E8F0FA] text-[10px] font-bold uppercase tracking-wide text-[#0B3D75]">
-              <th className="w-10 px-2.5 py-1.5 text-center">Item</th>
+              <th className="w-11 px-2.5 py-1.5 text-center">Item</th>
               <th className="px-2.5 py-1.5">{descriptionHeader}</th>
-              <th className="px-2.5 py-1.5">{qtyHeader}</th>
-              <th className="px-2.5 py-1.5 text-right">{priceHeader}</th>
-              <th className="px-2.5 py-1.5 text-right">Total</th>
+              <th className="w-32 px-2.5 py-1.5">{qtyHeader}</th>
+              <th className="w-28 px-2.5 py-1.5 text-right">{priceHeader}</th>
+              <th className="w-24 px-2.5 py-1.5 text-right">Total</th>
             </tr>
           </thead>
           <tbody>
@@ -161,6 +163,46 @@ function ItemsSection({
           </tfoot>
         </table>
       </div>
+
+      {!fixedA4 ? (
+        <div className="divide-y divide-[#E2E8F0] sm:hidden">
+          {items.map((item, index) => (
+            <div key={item.id} className="px-3 py-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 font-semibold text-[#0F172A]">
+                  <span className="mr-1.5 text-[#0B3D75]">{index + 1}.</span>
+                  {item.description}
+                  {item.variantLabel?.trim() ? (
+                    <span className="font-normal text-[#475569]">
+                      {' '}
+                      — {item.variantLabel}
+                    </span>
+                  ) : null}
+                </p>
+                <span className="shrink-0 font-bold text-[#0F172A]">
+                  {brl(item.total)}
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]">
+                <span>
+                  {quoteItemDetails(item)} × {formatUnitPrice(item)}
+                </span>
+                {item.discount > 0 ? (
+                  <span className="text-[#B91C1C]">
+                    Desc.: - {brl(item.discount)}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-2 bg-[#F1F5F9] px-3 py-2 text-xs">
+            <span className="font-bold text-[#0B3D75]">{subtotalLabel}:</span>
+            <span className="font-extrabold text-[#0F172A]">
+              {brl(subtotal)}
+            </span>
+          </div>
+        </div>
+      ) : null}
     </SectionCard>
   )
 }
@@ -172,17 +214,18 @@ function ApprovalSeal() {
       className="h-16 w-14 shrink-0 text-[#0B3D75]"
       aria-hidden="true"
     >
-      <path
-        d="M28 56L20 90l14-8 8 10V58z"
-        fill="#134A8E"
-        opacity="0.92"
-      />
-      <path
-        d="M56 56l8 34-14-8-8 10V58z"
-        fill="#0B3D75"
-      />
+      <path d="M28 56L20 90l14-8 8 10V58z" fill="#134A8E" opacity="0.92" />
+      <path d="M56 56l8 34-14-8-8 10V58z" fill="#0B3D75" />
       <circle cx="42" cy="34" r="27" fill="#0B3D75" />
-      <circle cx="42" cy="34" r="22" fill="none" stroke="#FFFFFF" strokeWidth="1.75" strokeDasharray="3 2" />
+      <circle
+        cx="42"
+        cy="34"
+        r="22"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="1.75"
+        strokeDasharray="3 2"
+      />
       <circle cx="42" cy="34" r="18" fill="#134A8E" />
       <path
         d="M33 34.5l6.2 6.2 12.3-13.2"
@@ -280,7 +323,7 @@ export function QuoteDocument({
           <div
             className={cn(
               'shrink-0 rounded-lg border-[1.5px] border-[#0B3D75] bg-[#F8FAFC] px-4 py-2 text-center',
-              fixedA4 ? 'min-w-[185px]' : 'sm:min-w-[185px]',
+              fixedA4 ? 'min-w-[190px]' : 'sm:min-w-[190px]',
             )}
           >
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#0B3D75]">
@@ -289,9 +332,10 @@ export function QuoteDocument({
             <p className="mt-0.5 text-xl font-extrabold tracking-wide text-[#0F172A]">
               {quote.number}
             </p>
-            <p className="mt-1 text-[11px] text-[#334155]">
+            <p className="mt-1 text-[10px] text-[#334155]">
               <span className="font-semibold">Data:</span>{' '}
-              {dateBR(quote.createdAt)}
+              {dateBR(quote.createdAt)} ·{' '}
+              <span className="font-semibold">Validade:</span> {validUntil}
             </p>
           </div>
         </div>
@@ -299,7 +343,7 @@ export function QuoteDocument({
         {/* Dados da empresa com rótulos explícitos */}
         <div
           className={cn(
-            'mt-3 grid gap-x-6 gap-y-1 rounded-md bg-[#F8FAFC] px-3 py-2 border border-[#E2E8F0]',
+            'mt-3 grid gap-x-6 gap-y-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2',
             fixedA4 ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2',
           )}
         >
@@ -402,6 +446,7 @@ export function QuoteDocument({
             descriptionHeader="Descrição"
             qtyHeader="Qtd. / Medidas"
             priceHeader="Valor unitário"
+            fixedA4={fixedA4}
           />
         ) : null}
 
@@ -414,6 +459,7 @@ export function QuoteDocument({
             descriptionHeader="Serviço"
             qtyHeader="Tempo / Qtd."
             priceHeader="Valor"
+            fixedA4={fixedA4}
           />
         ) : null}
 
@@ -434,7 +480,7 @@ export function QuoteDocument({
         )}
       >
         <SectionCard title="Resumo">
-          <div className="flex h-full flex-col justify-between p-3 text-[11px]">
+          <div className="flex flex-1 flex-col justify-between gap-3 p-3 text-[11px]">
             <div className="space-y-1">
               {productsSubtotal > 0 || serviceItems.length === 0 ? (
                 <SummaryRow
@@ -469,7 +515,7 @@ export function QuoteDocument({
               ) : null}
             </div>
 
-            <div className="mt-2.5 border-t border-[#CBD5E1] pt-2">
+            <div className="rounded-md border border-[#CBD5E1] bg-[#EEF4FB] px-3 py-2">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#0B3D75]">
                   Total do Orçamento:
@@ -479,7 +525,7 @@ export function QuoteDocument({
                 </span>
               </div>
               {totals.deposit > 0 ? (
-                <div className="mt-1 space-y-0.5 border-t border-dashed border-[#E2E8F0] pt-1">
+                <div className="mt-1.5 space-y-0.5 border-t border-[#CBD5E1] pt-1">
                   <SummaryRow label="Sinal / Entrada:" value={brl(totals.deposit)} />
                   <SummaryRow
                     label="Saldo restante:"
@@ -493,7 +539,7 @@ export function QuoteDocument({
         </SectionCard>
 
         <SectionCard title="Condições">
-          <div className="space-y-1 p-3">
+          <div className="flex-1 space-y-1 p-3">
             <InfoLine label="Forma de pagamento" value={paymentText} />
             <InfoLine
               label="Validade do orçamento"
@@ -532,14 +578,16 @@ export function QuoteDocument({
             <div
               className={cn(
                 'mt-4 grid gap-x-6 gap-y-3 text-[11px] text-[#334155]',
-                fixedA4 ? 'grid-cols-[1fr_170px]' : 'grid-cols-1 sm:grid-cols-[1fr_170px]',
+                fixedA4
+                  ? 'grid-cols-[1fr_175px]'
+                  : 'grid-cols-1 sm:grid-cols-[1fr_175px]',
               )}
             >
               <div className="flex items-end gap-2">
                 <span className="shrink-0 font-semibold text-[#0F172A]">
                   Cliente:
                 </span>
-                <span className="flex-1 border-b border-[#64748B] pb-0.5 text-[10px] text-[#64748B]">
+                <span className="min-h-[16px] flex-1 border-b border-[#64748B] pb-0.5 text-[10px] text-[#475569]">
                   {quote.client.name}
                 </span>
               </div>
@@ -547,8 +595,12 @@ export function QuoteDocument({
                 <span className="shrink-0 font-semibold text-[#0F172A]">
                   Data:
                 </span>
-                <span className="flex-1 border-b border-[#64748B] text-center">
-                  ____/____/______
+                <span className="flex flex-1 items-end justify-center gap-1 pb-0.5 text-[10px] tracking-widest text-[#64748B]">
+                  <span className="inline-block w-8 border-b border-[#64748B]" />
+                  /
+                  <span className="inline-block w-8 border-b border-[#64748B]" />
+                  /
+                  <span className="inline-block w-11 border-b border-[#64748B]" />
                 </span>
               </div>
             </div>
@@ -563,27 +615,22 @@ export function QuoteDocument({
                 <span className="shrink-0 font-semibold text-[#0F172A]">
                   Assinatura/aprovação:
                 </span>
-                <span className="flex-1 border-b border-[#64748B]" />
+                <span className="min-h-[16px] flex-1 border-b border-[#64748B]" />
               </div>
               <div className="flex items-end gap-2">
                 <span className="shrink-0 font-semibold text-[#0F172A]">
                   Responsável:
                 </span>
-                <span className="flex-1 border-b border-[#64748B] pb-0.5 text-[10px] text-[#64748B]">
+                <span className="min-h-[16px] flex-1 border-b border-[#64748B] pb-0.5 text-[10px] text-[#475569]">
                   {company.name || ''}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="hidden sm:block">
+          <div className={fixedA4 ? 'block' : 'hidden sm:block'}>
             <ApprovalSeal />
           </div>
-          {fixedA4 ? (
-            <div className="sm:hidden">
-              <ApprovalSeal />
-            </div>
-          ) : null}
         </div>
       </section>
 
