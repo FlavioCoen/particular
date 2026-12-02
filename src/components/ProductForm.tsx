@@ -30,9 +30,9 @@ import {
   variantKey,
 } from '../lib/variants'
 import {
+  allCategoryNames,
   brandNamesForCategory,
-  CATEGORY_SEPARATOR,
-  flattenCategories,
+  buildCategoryPath,
   rootCategories,
   splitCategoryPath,
 } from '../lib/categories'
@@ -104,10 +104,7 @@ function variantMapsFromProduct(product: Product | null): {
   return { prices, costs }
 }
 
-function initialState(
-  product: Product | null,
-  categories: ProductCategory[],
-): ProductFormState {
+function initialState(product: Product | null): ProductFormState {
   if (!product) {
     return {
       name: '',
@@ -133,12 +130,10 @@ function initialState(
   const suggestedPrice =
     product.priceOverride === null ? productSalePrice(product, 0) : 0
   const parsedCategory = splitCategoryPath(product.category)
-  const rootPaths = new Set(rootCategories(categories).map((node) => node.path))
-  const knownRoot = rootPaths.has(parsedCategory.root)
   return {
     name: product.name,
-    category: knownRoot ? parsedCategory.root : product.category,
-    brand: knownRoot ? parsedCategory.brand : '',
+    category: parsedCategory.root,
+    brand: parsedCategory.brand,
     kind: product.kind,
     basis: product.basis,
     active: product.active,
@@ -161,28 +156,32 @@ function initialState(
   }
 }
 
-const kindOptions: Array<{ value: ProductKind; label: string; hint: string }> = [
-  { value: 'unit', label: 'Unitário', hint: 'un, caixa, peça' },
-  { value: 'area', label: 'Por área', hint: 'película por cm²' },
-  { value: 'service', label: 'Serviço', hint: 'hora ou valor fixo' },
+const NEW_OPTION = '__new__'
+
+const kindOptions: Array<{ value: ProductKind; label: string }> = [
+  { value: 'unit', label: 'Produto' },
+  { value: 'area', label: 'Película (cm²)' },
+  { value: 'service', label: 'Serviço' },
 ]
 
 export function ProductForm({
   open,
   product,
   categories,
+  products = [],
   settings,
   onClose,
 }: {
   open: boolean
   product: Product | null
   categories: ProductCategory[]
+  products?: Product[]
   settings: Settings | null
   onClose: () => void
 }) {
-  const [form, setForm] = useState<ProductFormState>(() =>
-    initialState(product, categories),
-  )
+  const [form, setForm] = useState<ProductFormState>(() => initialState(product))
+  const [creatingCategory, setCreatingCategory] = useState(false)
+  const [creatingBrand, setCreatingBrand] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
@@ -192,17 +191,15 @@ export function ProductForm({
 
   useEffect(() => {
     if (open) {
-      const initial = initialState(product, categories)
-      setForm(initial)
+      setForm(initialState(product))
+      setCreatingCategory(false)
+      setCreatingBrand(false)
       setShowCosts((product?.variants ?? []).some((item) => item.cost !== null))
       setShowVariations((product?.optionGroups ?? []).length > 0)
       setError('')
       setNotice('')
       saveMode.current = 'close'
     }
-    // A lista de categorias é lida só ao abrir; recarregar no meio do
-    // cadastro apagaria o que o usuário digitou.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product])
 
   function patch(values: Partial<ProductFormState>) {
@@ -326,16 +323,33 @@ export function ProductForm({
     options: group.options,
   }))
   const combinations = productCombinations(comboGroups)
-  const rootCategoryNodes = rootCategories(categories)
-  const legacyCategory =
-    form.category &&
-    !rootCategoryNodes.some((node) => node.path === form.category)
-      ? form.category
-      : ''
-  const brandOptions =
-    form.category && !legacyCategory
-      ? brandNamesForCategory(categories, form.category)
-      : []
+
+  const categoryChoices = useMemo(() => {
+    const list = allCategoryNames(categories, products)
+    const current = form.category.trim()
+    if (
+      !creatingCategory &&
+      current &&
+      !list.some((item) => item.toLowerCase() === current.toLowerCase())
+    ) {
+      return [...list, current].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+    }
+    return list
+  }, [categories, products, creatingCategory, form.category])
+
+  const brandChoices = useMemo(() => {
+    if (!form.category.trim()) return []
+    const list = brandNamesForCategory(categories, form.category, products)
+    const current = form.brand.trim()
+    if (
+      !creatingBrand &&
+      current &&
+      !list.some((item) => item.toLowerCase() === current.toLowerCase())
+    ) {
+      return [...list, current].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+    }
+    return list
+  }, [categories, form.category, products, creatingBrand, form.brand])
 
   function priceFor(key: string): string {
     return Object.prototype.hasOwnProperty.call(form.variantPrices, key)
@@ -364,27 +378,47 @@ export function ProductForm({
     patch({ variantPrices: prices })
   }
 
-  async function ensureBrandCategory(rootPath: string, brandName: string) {
-    if (!settings || !rootPath || !brandName) return
-    const currentCategories = settings.defaults.categories ?? []
-    const root = flattenCategories(currentCategories).find(
-      (node) => node.depth === 0 && node.path === rootPath,
+  async function ensureCategoryAndBrand(rootName: string, brandName: string) {
+    if (!settings || !rootName) return
+    const currentCategories = [...(settings.defaults.categories ?? [])]
+    let changed = false
+
+    let root = rootCategories(currentCategories).find(
+      (node) => node.name.toLowerCase() === rootName.toLowerCase(),
     )
-    if (!root) return
-    const exists = currentCategories.some(
-      (category) =>
-        category.parentId === root.id &&
-        category.name.toLowerCase() === brandName.toLowerCase(),
-    )
-    if (exists) return
+    if (!root) {
+      const createdRoot: ProductCategory = {
+        id: newId(),
+        name: rootName,
+        parentId: null,
+      }
+      currentCategories.push(createdRoot)
+      root = { ...createdRoot, path: rootName, depth: 0 }
+      changed = true
+    }
+
+    if (brandName) {
+      const brandExists = currentCategories.some(
+        (category) =>
+          category.parentId === root.id &&
+          category.name.toLowerCase() === brandName.toLowerCase(),
+      )
+      if (!brandExists) {
+        currentCategories.push({
+          id: newId(),
+          name: brandName,
+          parentId: root.id,
+        })
+        changed = true
+      }
+    }
+
+    if (!changed) return
     await saveSettings({
       ...settings,
       defaults: {
         ...settings.defaults,
-        categories: [
-          ...currentCategories,
-          { id: newId(), name: brandName, parentId: root.id },
-        ],
+        categories: currentCategories,
       },
       updatedAt: nowIso(),
     })
@@ -395,12 +429,16 @@ export function ProductForm({
     setError('')
     setNotice('')
 
-    if (!form.name.trim()) {
-      setError('Informe o modelo ou nome do produto.')
+    if (form.category.trim().includes('>')) {
+      setError('Não use ">" no nome da categoria.')
       return
     }
     if (form.brand.trim().includes('>')) {
       setError('Não use ">" no nome da marca.')
+      return
+    }
+    if (!form.name.trim()) {
+      setError('Informe o modelo ou nome do produto.')
       return
     }
 
@@ -486,15 +524,13 @@ export function ProductForm({
       }
     }
 
-    if (form.optionGroups.length === 0) {
-      if (salePrice <= 0) {
-        setError(
-          form.kind === 'service'
-            ? 'Informe o preço de venda do serviço.'
-            : 'Informe o preço de venda.',
-        )
-        return
-      }
+    if (form.optionGroups.length === 0 && salePrice <= 0) {
+      setError(
+        form.kind === 'service'
+          ? 'Informe o preço de venda do serviço.'
+          : 'Informe o preço de venda.',
+      )
+      return
     }
 
     setSaving(true)
@@ -513,19 +549,11 @@ export function ProductForm({
             }
           : null
 
-      const rootPath = form.category.trim()
-      const brand = form.brand.trim()
-      const finalCategory = !rootPath
-        ? ''
-        : legacyCategory
-          ? rootPath
-          : brand
-            ? `${rootPath}${CATEGORY_SEPARATOR}${brand}`
-            : rootPath
+      const rootName = form.category.trim()
+      const brandName = form.brand.trim()
+      const finalCategory = buildCategoryPath(rootName, brandName)
 
-      if (!legacyCategory) {
-        await ensureBrandCategory(rootPath, brand)
-      }
+      await ensureCategoryAndBrand(rootName, brandName)
 
       const saved: Product = {
         id: product?.id ?? newId(),
@@ -551,16 +579,22 @@ export function ProductForm({
       if (saveMode.current === 'next' && !product) {
         saveMode.current = 'close'
         setForm((current) => ({
-          ...initialState(null, categories),
-          category: current.category,
-          brand: current.brand,
+          ...initialState(null),
+          category: current.category.trim(),
+          brand: current.brand.trim(),
           kind: current.kind,
           basis: current.basis,
           active: current.active,
         }))
+        setCreatingCategory(false)
+        setCreatingBrand(false)
         setShowVariations(false)
         setShowCosts(false)
-        setNotice('Modelo salvo. Adicione o próximo.')
+        setNotice(
+          `Salvo! Pode digitar o próximo modelo${
+            brandName ? ` de ${brandName}` : ''
+          }.`,
+        )
         return
       }
 
@@ -579,7 +613,7 @@ export function ProductForm({
       open={open}
       onClose={onClose}
       title={product ? 'Editar produto' : 'Novo produto'}
-      description="Categoria → marca → modelo. Informe também custo e preço de venda."
+      description="Selecione a categoria, a marca e informe o modelo e o preço."
       size="lg"
       footer={
         <>
@@ -596,7 +630,7 @@ export function ProductForm({
                 saveMode.current = 'next'
               }}
             >
-              Salvar e adicionar outro
+              Salvar e cadastrar outro
             </Button>
           ) : null}
           <Button
@@ -612,94 +646,140 @@ export function ProductForm({
         </>
       }
     >
-      <form id="product-form" onSubmit={handleSubmit} className="space-y-5">
+      <form id="product-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
-          <p className="text-xs font-medium text-slate-700">Tipo de item</p>
-          <div className="grid grid-cols-3 gap-2">
+          <p className="text-xs font-medium text-slate-700">Tipo</p>
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
             {kindOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
                 onClick={() => changeKind(option.value)}
                 className={cn(
-                  'rounded-lg border px-3 py-2 text-left transition',
+                  'rounded-md px-2 py-2 text-xs font-semibold transition',
                   form.kind === option.value
-                    ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
-                    : 'border-slate-200 hover:border-slate-300',
+                    ? 'bg-white text-blue-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900',
                 )}
               >
-                <span className="block text-xs font-semibold text-slate-800">
-                  {option.label}
-                </span>
-                <span className="block text-[11px] text-slate-500">
-                  {option.hint}
-                </span>
+                {option.label}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label="Categoria"
-            htmlFor="product-category"
-            hint="Ex.: Amplificador, TV, Película."
-          >
-            <Select
-              id="product-category"
-              value={form.category}
-              onChange={(event) =>
-                patch({ category: event.target.value, brand: '' })
-              }
-            >
-              <option value="">Sem categoria</option>
-              {legacyCategory ? (
-                <option value={legacyCategory}>
-                  {legacyCategory} (categoria antiga)
-                </option>
+        {/* Bloco Categoria -> Marca -> Modelo em listas suspensas */}
+        <div className="space-y-3.5 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="1. Categoria" htmlFor="product-category-select">
+              <Select
+                id="product-category-select"
+                value={
+                  creatingCategory
+                    ? NEW_OPTION
+                    : categoryChoices.find(
+                          (cat) =>
+                            cat.toLowerCase() ===
+                            form.category.trim().toLowerCase(),
+                        ) ?? (form.category.trim() ? NEW_OPTION : '')
+                }
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (value === NEW_OPTION) {
+                    setCreatingCategory(true)
+                    setCreatingBrand(false)
+                    patch({ category: '', brand: '' })
+                  } else {
+                    setCreatingCategory(false)
+                    setCreatingBrand(false)
+                    patch({ category: value, brand: '' })
+                  }
+                }}
+              >
+                <option value="">Sem categoria</option>
+                {categoryChoices.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value={NEW_OPTION}>+ Nova categoria…</option>
+              </Select>
+              {creatingCategory ? (
+                <Input
+                  id="product-category-new"
+                  value={form.category}
+                  onChange={(event) => patch({ category: event.target.value })}
+                  placeholder="Digite o nome da nova categoria"
+                  className="mt-2"
+                  autoFocus
+                />
               ) : null}
-              {rootCategoryNodes.map((node) => (
-                <option key={node.id} value={node.path}>
-                  {node.name}
+            </Field>
+
+            <Field
+              label="2. Marca (opcional)"
+              htmlFor="product-brand-select"
+            >
+              <Select
+                id="product-brand-select"
+                value={
+                  creatingBrand
+                    ? NEW_OPTION
+                    : brandChoices.find(
+                          (brand) =>
+                            brand.toLowerCase() ===
+                            form.brand.trim().toLowerCase(),
+                        ) ?? (form.brand.trim() ? NEW_OPTION : '')
+                }
+                disabled={!form.category.trim()}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (value === NEW_OPTION) {
+                    setCreatingBrand(true)
+                    patch({ brand: '' })
+                  } else {
+                    setCreatingBrand(false)
+                    patch({ brand: value })
+                  }
+                }}
+              >
+                <option value="">
+                  {form.category.trim()
+                    ? 'Sem marca'
+                    : 'Escolha a categoria primeiro'}
                 </option>
-              ))}
-            </Select>
-          </Field>
+                {brandChoices.map((brand) => (
+                  <option key={brand} value={brand}>
+                    {brand}
+                  </option>
+                ))}
+                {form.category.trim() ? (
+                  <option value={NEW_OPTION}>+ Nova marca…</option>
+                ) : null}
+              </Select>
+              {creatingBrand && form.category.trim() ? (
+                <Input
+                  id="product-brand-new"
+                  value={form.brand}
+                  onChange={(event) => patch({ brand: event.target.value })}
+                  placeholder="Digite o nome da nova marca"
+                  className="mt-2"
+                  autoFocus
+                />
+              ) : null}
+            </Field>
+          </div>
+
           <Field
-            label="Marca"
-            htmlFor="product-brand"
-            hint={
-              legacyCategory
-                ? 'Selecione uma categoria nova para usar marca.'
-                : 'A marca vira uma subcategoria automaticamente.'
-            }
-          >
-            <Input
-              id="product-brand"
-              value={form.brand}
-              onChange={(event) => patch({ brand: event.target.value })}
-              placeholder="Ex.: Taramps, Banda, JBL"
-              list="product-brand-options"
-              disabled={!form.category || Boolean(legacyCategory)}
-            />
-            <datalist id="product-brand-options">
-              {brandOptions.map((brand) => (
-                <option key={brand} value={brand} />
-              ))}
-            </datalist>
-          </Field>
-          <Field
-            label="Modelo / nome"
+            label="3. Modelo / nome do produto"
             htmlFor="product-name"
             required
-            className="sm:col-span-2"
           >
             <Input
               id="product-name"
               value={form.name}
               onChange={(event) => patch({ name: event.target.value })}
-              placeholder="Ex.: 400x4 3.000W ou G20"
-              autoFocus
+              placeholder="Ex.: 5010, Cyber EX360, 400x4"
             />
           </Field>
         </div>
@@ -783,7 +863,7 @@ export function ProductForm({
               <div className="mt-4">
                 <Field
                   label="Custo por cm² (R$)"
-                  hint="Use quando você já sabe o custo do material por cm²."
+                  hint="Opcional — use se quiser acompanhar margem."
                 >
                   <Input
                     type="number"
@@ -800,6 +880,31 @@ export function ProductForm({
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label={
+              form.kind === 'area'
+                ? 'Preço de venda por cm² (R$)'
+                : form.kind === 'service'
+                  ? form.basis === 'hour'
+                    ? 'Valor da hora (R$)'
+                    : 'Valor do serviço (R$)'
+                  : 'Preço de venda (R$)'
+            }
+            required={form.optionGroups.length === 0}
+            hint="Valor cobrado no orçamento."
+          >
+            <Input
+              type="number"
+              step={form.kind === 'area' ? '0.0001' : '0.01'}
+              min="0"
+              value={form.priceOverride}
+              onChange={(event) =>
+                patch({ priceOverride: event.target.value })
+              }
+              placeholder={form.kind === 'area' ? '0,0000' : '0,00'}
+            />
+          </Field>
+
           {form.kind === 'area' ? (
             form.useRoll ? (
               <div className="space-y-1.5">
@@ -811,7 +916,7 @@ export function ProductForm({
                 </div>
               </div>
             ) : (
-              <Field label="Custo por cm² (R$)">
+              <Field label="Custo por cm² (R$)" hint="Opcional">
                 <Input
                   type="number"
                   step="0.0001"
@@ -831,7 +936,7 @@ export function ProductForm({
                     ? 'Custo por hora (R$)'
                     : 'Custo do serviço (R$)'
               }
-              hint={form.kind === 'service' ? 'Opcional' : undefined}
+              hint="Opcional — só para calcular lucro interno."
             >
               <Input
                 type="number"
@@ -843,30 +948,6 @@ export function ProductForm({
               />
             </Field>
           )}
-
-          <Field
-            label={
-              form.kind === 'area'
-                ? 'Preço de venda por cm² (R$)'
-                : form.kind === 'service'
-                  ? form.basis === 'hour'
-                    ? 'Valor da hora (R$)'
-                    : 'Valor do serviço (R$)'
-                  : 'Preço de venda (R$)'
-            }
-            hint="Preço cobrado do cliente."
-          >
-            <Input
-              type="number"
-              step={form.kind === 'area' ? '0.0001' : '0.01'}
-              min="0"
-              value={form.priceOverride}
-              onChange={(event) =>
-                patch({ priceOverride: event.target.value })
-              }
-              placeholder={form.kind === 'area' ? '0,0000' : '0,00'}
-            />
-          </Field>
 
           {form.kind === 'service' ? (
             <Field label="Cobrança">
@@ -883,44 +964,32 @@ export function ProductForm({
           ) : null}
         </div>
 
-        <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-blue-700">
-            <Calculator className="h-3.5 w-3.5" />
-            Resultado
-          </div>
-          <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-blue-900 sm:grid-cols-2">
-            <div className="flex justify-between gap-3">
-              <dt>{form.kind === 'area' ? 'Venda por cm²' : 'Preço de venda'}</dt>
-              <dd className="font-semibold">
-                {form.kind === 'area'
-                  ? `R$ ${decimal(salePrice, 4)}`
-                  : brl(salePrice)}
-              </dd>
+        {baseCost > 0 && salePrice > 0 ? (
+          <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-blue-700">
+              <Calculator className="h-3.5 w-3.5" />
+              Margem estimada
             </div>
-            <div className="flex justify-between gap-3">
-              <dt>Custo</dt>
-              <dd className="font-semibold">
-                {form.kind === 'area'
-                  ? `R$ ${decimal(baseCost, 4)}`
-                  : brl(baseCost)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt>Lucro</dt>
-              <dd className="font-semibold">{brl(profitValue)}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt>Lucro sobre a venda</dt>
-              <dd className="font-semibold">{decimal(profitPct, 1)}%</dd>
-            </div>
-            {form.kind === 'area' ? (
-              <div className="flex justify-between gap-3 sm:col-span-2">
-                <dt>Equivalente por m²</dt>
-                <dd className="font-semibold">{brl(salePrice * 10000)}</dd>
+            <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-blue-900 sm:grid-cols-3">
+              <div className="flex justify-between gap-2">
+                <dt>Custo:</dt>
+                <dd className="font-semibold">
+                  {form.kind === 'area'
+                    ? `R$ ${decimal(baseCost, 4)}`
+                    : brl(baseCost)}
+                </dd>
               </div>
-            ) : null}
-          </dl>
-        </div>
+              <div className="flex justify-between gap-2">
+                <dt>Lucro:</dt>
+                <dd className="font-semibold">{brl(profitValue)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt>Margem:</dt>
+                <dd className="font-semibold">{decimal(profitPct, 1)}%</dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
 
         <div className="rounded-lg border border-slate-200 bg-slate-50/60">
           <button
@@ -930,12 +999,12 @@ export function ProductForm({
           >
             <span>
               <span className="block text-xs font-semibold text-slate-800">
-                Variações (opcional)
+                Variações de preço deste modelo (opcional)
               </span>
               <span className="block text-[11px] text-slate-500">
                 {form.optionGroups.length > 0
-                  ? `${form.optionGroups.length} grupo(s) de opções`
-                  : 'Tamanho, cor, tecnologia… deixe fechado se não usar.'}
+                  ? `${form.optionGroups.length} grupo(s) configurado(s)`
+                  : 'Só abra se o mesmo modelo mudar de preço por tamanho, cor ou voltagem.'}
               </span>
             </span>
             {showVariations ? (
@@ -946,217 +1015,210 @@ export function ProductForm({
           </button>
 
           {showVariations ? (
-          <div className="border-t border-slate-200 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-800">
-                Grupos de opções
-              </p>
-              <p className="mt-0.5 max-w-lg text-[11px] text-slate-500">
-                Ex.: grupo <strong>Carro</strong> (Pequeno, Médio, Grande) e
-                grupo <strong>Tecnologia</strong> (Tintado, Cerâmico). O cliente
-                escolhe uma opção de cada grupo e o preço vem da combinação.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={addGroup}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Adicionar grupo
-            </Button>
-          </div>
-
-          {form.optionGroups.length === 0 ? (
-            <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white/60 px-3 py-2 text-[11px] text-slate-500">
-              Sem variações: o item usa o preço de venda informado acima.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-3">
-              {form.optionGroups.map((group, groupIndex) => (
-                <div
-                  key={group.id}
-                  className="rounded-lg border border-slate-200 bg-white p-3"
+            <div className="border-t border-slate-200 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-800">
+                    Grupos de opções
+                  </p>
+                  <p className="mt-0.5 max-w-lg text-[11px] text-slate-500">
+                    Ex.: grupo <strong>Carro</strong> (Pequeno, Médio, Grande) ou{' '}
+                    <strong>Tamanho</strong> (32", 43", 55").
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={addGroup}
                 >
-                  <div className="flex items-end gap-2">
-                    <Field
-                      label={`Grupo ${groupIndex + 1}`}
-                      className="flex-1"
-                      hint="Ex.: Carro, Tecnologia, Canais, Marca"
-                    >
-                      <Input
-                        value={group.name}
-                        onChange={(event) =>
-                          updateGroup(group.id, { name: event.target.value })
-                        }
-                        placeholder="Nome do grupo"
-                      />
-                    </Field>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeGroup(group.id)}
-                      className="mb-0.5 shrink-0 text-red-500 hover:bg-red-50 hover:text-red-600"
-                      aria-label="Remover grupo"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
+                  <Plus className="h-3.5 w-3.5" />
+                  Adicionar grupo
+                </Button>
+              </div>
 
-                  <div className="mt-3 space-y-2">
-                    {group.options.map((option, optionIndex) => (
-                      <div
-                        key={option.id}
-                        className="flex items-center gap-2"
-                      >
-                        <Input
-                          value={option.label}
-                          onChange={(event) =>
-                            updateOption(
-                              group.id,
-                              option.id,
-                              event.target.value,
-                            )
-                          }
-                          placeholder={`Opção ${optionIndex + 1}`}
-                          aria-label={`Opção ${optionIndex + 1} do grupo ${group.name || groupIndex + 1}`}
-                        />
+              {form.optionGroups.length === 0 ? (
+                <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-white/60 px-3 py-2 text-[11px] text-slate-500">
+                  Sem variações: o item usa o preço de venda informado acima.
+                </p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {form.optionGroups.map((group, groupIndex) => (
+                    <div
+                      key={group.id}
+                      className="rounded-lg border border-slate-200 bg-white p-3"
+                    >
+                      <div className="flex items-end gap-2">
+                        <Field
+                          label={`Grupo ${groupIndex + 1}`}
+                          className="flex-1"
+                        >
+                          <Input
+                            value={group.name}
+                            onChange={(event) =>
+                              updateGroup(group.id, { name: event.target.value })
+                            }
+                            placeholder="Ex.: Tamanho, Tecnologia, Voltagem"
+                          />
+                        </Field>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => removeOption(group.id, option.id)}
-                          className="shrink-0 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                          aria-label="Remover opção"
+                          onClick={() => removeGroup(group.id)}
+                          className="mb-0.5 shrink-0 text-red-500 hover:bg-red-50 hover:text-red-600"
+                          aria-label="Remover grupo"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                    ))}
-                  </div>
 
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => addOption(group.id)}
-                    className="mt-2"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Adicionar opção
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
+                      <div className="mt-3 space-y-2">
+                        {group.options.map((option, optionIndex) => (
+                          <div
+                            key={option.id}
+                            className="flex items-center gap-2"
+                          >
+                            <Input
+                              value={option.label}
+                              onChange={(event) =>
+                                updateOption(
+                                  group.id,
+                                  option.id,
+                                  event.target.value,
+                                )
+                              }
+                              placeholder={`Opção ${optionIndex + 1}`}
+                              aria-label={`Opção ${optionIndex + 1} do grupo ${group.name || groupIndex + 1}`}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => removeOption(group.id, option.id)}
+                              className="shrink-0 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              aria-label="Remover opção"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
 
-          {form.optionGroups.length > 0 ? (
-            <div className="mt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-800">
-                  Preço de cada combinação
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
-                    <input
-                      type="checkbox"
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                      checked={showCosts}
-                      onChange={(event) => setShowCosts(event.target.checked)}
-                    />
-                    Custo por combinação
-                  </label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={fillVariantPrices}
-                    disabled={!basePriceText || combinations.length === 0}
-                  >
-                    Preencher vazios com o preço base
-                  </Button>
-                </div>
-              </div>
-
-              {combinations.length === 0 ? (
-                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                  Preencha o nome e as opções de todos os grupos para gerar a
-                  tabela de preços.
-                </p>
-              ) : (
-                <div className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                  <div
-                    className={cn(
-                      'hidden gap-3 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-500 sm:grid',
-                      showCosts
-                        ? 'sm:grid-cols-[minmax(0,1fr)_120px_120px]'
-                        : 'sm:grid-cols-[minmax(0,1fr)_140px]',
-                    )}
-                  >
-                    <span>Combinação</span>
-                    <span>{variantPriceLabel}</span>
-                    {showCosts ? <span>Custo (opcional)</span> : null}
-                  </div>
-                  {combinations.map((combination) => (
-                    <div
-                      key={combination.key}
-                      className={cn(
-                        'grid gap-2 px-3 py-2.5 sm:items-end sm:gap-3',
-                        showCosts
-                          ? 'sm:grid-cols-[minmax(0,1fr)_120px_120px]'
-                          : 'sm:grid-cols-[minmax(0,1fr)_140px]',
-                      )}
-                    >
-                      <p className="text-xs font-medium text-slate-700">
-                        {combination.labels.join(' · ')}
-                      </p>
-                      <Field label={variantPriceLabel}>
-                        <Input
-                          type="number"
-                          min="0"
-                          step={variantPriceStep}
-                          value={priceFor(combination.key)}
-                          onChange={(event) =>
-                            setVariantPrice(
-                              combination.key,
-                              event.target.value,
-                            )
-                          }
-                          placeholder="0,00"
-                        />
-                      </Field>
-                      {showCosts ? (
-                        <Field label="Custo (opcional)">
-                          <Input
-                            type="number"
-                            min="0"
-                            step={variantPriceStep}
-                            value={form.variantCosts[combination.key] ?? ''}
-                            onChange={(event) =>
-                              setVariantCost(
-                                combination.key,
-                                event.target.value,
-                              )
-                            }
-                            placeholder={variantCostPlaceholder}
-                          />
-                        </Field>
-                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => addOption(group.id)}
+                        className="mt-2"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Adicionar opção
+                      </Button>
                     </div>
                   ))}
                 </div>
               )}
 
-              <p className="mt-2 text-[11px] text-slate-500">
-                No orçamento, o preço da combinação escolhida substitui o preço
-                base. O custo em branco usa o custo do produto.
-              </p>
+              {form.optionGroups.length > 0 ? (
+                <div className="mt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-800">
+                      Preço de cada combinação
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          checked={showCosts}
+                          onChange={(event) => setShowCosts(event.target.checked)}
+                        />
+                        Custo por combinação
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={fillVariantPrices}
+                        disabled={!basePriceText || combinations.length === 0}
+                      >
+                        Preencher vazios com o preço base
+                      </Button>
+                    </div>
+                  </div>
+
+                  {combinations.length === 0 ? (
+                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                      Preencha o nome e as opções de todos os grupos para gerar
+                      a tabela de preços.
+                    </p>
+                  ) : (
+                    <div className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                      <div
+                        className={cn(
+                          'hidden gap-3 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-500 sm:grid',
+                          showCosts
+                            ? 'sm:grid-cols-[minmax(0,1fr)_120px_120px]'
+                            : 'sm:grid-cols-[minmax(0,1fr)_140px]',
+                        )}
+                      >
+                        <span>Combinação</span>
+                        <span>{variantPriceLabel}</span>
+                        {showCosts ? <span>Custo (opcional)</span> : null}
+                      </div>
+                      {combinations.map((combination) => (
+                        <div
+                          key={combination.key}
+                          className={cn(
+                            'grid gap-2 px-3 py-2.5 sm:items-end sm:gap-3',
+                            showCosts
+                              ? 'sm:grid-cols-[minmax(0,1fr)_120px_120px]'
+                              : 'sm:grid-cols-[minmax(0,1fr)_140px]',
+                          )}
+                        >
+                          <p className="text-xs font-medium text-slate-700">
+                            {combination.labels.join(' · ')}
+                          </p>
+                          <Field label={variantPriceLabel}>
+                            <Input
+                              type="number"
+                              min="0"
+                              step={variantPriceStep}
+                              value={priceFor(combination.key)}
+                              onChange={(event) =>
+                                setVariantPrice(
+                                  combination.key,
+                                  event.target.value,
+                                )
+                              }
+                              placeholder="0,00"
+                            />
+                          </Field>
+                          {showCosts ? (
+                            <Field label="Custo (opcional)">
+                              <Input
+                                type="number"
+                                min="0"
+                                step={variantPriceStep}
+                                value={form.variantCosts[combination.key] ?? ''}
+                                onChange={(event) =>
+                                  setVariantCost(
+                                    combination.key,
+                                    event.target.value,
+                                  )
+                                }
+                                placeholder={variantCostPlaceholder}
+                              />
+                            </Field>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
             </div>
-          ) : null}
-          </div>
           ) : null}
         </div>
 

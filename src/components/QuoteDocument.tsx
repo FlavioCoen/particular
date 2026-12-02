@@ -295,9 +295,16 @@ export function QuoteDocument({
               : 'flex-col sm:flex-row sm:items-start sm:justify-between',
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-4">
             {company.logo ? (
-              <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded-md border border-[#E2E8F0] bg-white p-1">
+              <div
+                className={cn(
+                  'flex shrink-0 items-center justify-start',
+                  fixedA4
+                    ? 'h-24 max-w-48'
+                    : 'h-20 max-w-40 sm:h-24 sm:max-w-48',
+                )}
+              >
                 <img
                   src={company.logo}
                   alt={company.name ? `Logo de ${company.name}` : 'Logo da empresa'}

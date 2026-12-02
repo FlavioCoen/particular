@@ -149,6 +149,7 @@ function QuoteDetail({
       status: 'draft',
       clientId: null,
       vehicleId: null,
+      items: quote.items.map((item) => ({ ...item, id: newId() })),
       createdAt: now,
       updatedAt: now,
       sentAt: null,

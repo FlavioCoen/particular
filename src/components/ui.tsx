@@ -7,7 +7,7 @@ import type {
   TextareaHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
@@ -169,10 +169,13 @@ export function Select({
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select
-      className={cn(inputBase, 'h-10 px-3 pr-8', className)}
-      {...props}
-    />
+    <div className={cn('relative', className)}>
+      <select
+        className={cn(inputBase, 'custom-select h-10 appearance-none px-3 pr-9')}
+        {...props}
+      />
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    </div>
   )
 }
 

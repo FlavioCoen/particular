@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, FolderTree, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, Folder, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { newId } from '../db/db'
 import { nowIso } from '../lib/format'
 import { saveProduct, saveSettings } from '../data/repo'
@@ -79,26 +79,38 @@ export function CategoryManager({
   async function addCategory(parentId: string | null) {
     const name = addingName.trim()
     if (!name) return
+    if (name.includes('>')) {
+      setError('Não use ">" no nome.')
+      return
+    }
     const duplicated = items.some(
       (category) =>
         category.parentId === parentId &&
         category.name.toLowerCase() === name.toLowerCase(),
     )
     if (duplicated) {
-      setError('Já existe uma categoria com esse nome neste nível.')
+      setError(
+        parentId
+          ? 'Já existe essa marca dentro desta categoria.'
+          : 'Já existe uma categoria com esse nome.',
+      )
       return
     }
     const next = [...items, { id: newId(), name, parentId }]
     if (await persist(next)) {
       setAddingTo(null)
       setAddingName('')
-      setNotice('Categoria adicionada.')
+      setNotice(parentId ? 'Marca adicionada.' : 'Categoria adicionada.')
     }
   }
 
   async function renameCategory(node: ProductCategory) {
     const name = editingName.trim()
     if (!name) return
+    if (name.includes('>')) {
+      setError('Não use ">" no nome.')
+      return
+    }
     const duplicated = items.some(
       (category) =>
         category.id !== node.id &&
@@ -106,7 +118,7 @@ export function CategoryManager({
         category.name.toLowerCase() === name.toLowerCase(),
     )
     if (duplicated) {
-      setError('Já existe uma categoria com esse nome neste nível.')
+      setError('Já existe um item com esse nome neste nível.')
       return
     }
     const oldPath = categoryPathLabel(items, node.id)
@@ -145,24 +157,24 @@ export function CategoryManager({
         setError(
           cause instanceof Error
             ? cause.message
-            : 'Categoria renomeada, mas os produtos não foram atualizados.',
+            : 'Nome alterado, mas alguns produtos não foram atualizados.',
         )
       }
     }
 
     setEditingId(null)
     setEditingName('')
-    setNotice('Categoria renomeada.')
+    setNotice(node.parentId ? 'Marca renomeada.' : 'Categoria renomeada.')
   }
 
   async function removeCategory(node: ProductCategory) {
     if (items.some((category) => category.parentId === node.id)) {
-      setError('Exclua primeiro as subcategorias desta categoria.')
+      setError('Exclua primeiro as marcas desta categoria.')
       return
     }
     const path = categoryPathLabel(items, node.id)
     const confirmed = window.confirm(
-      `Excluir a categoria "${path}"?\n\nOs produtos ligados a ela passam para a categoria acima (ou ficam sem categoria).`,
+      `Excluir "${path}"?\n\nOs produtos ligados a ela continuam salvos (sem essa marca/categoria).`,
     )
     if (!confirmed) return
 
@@ -191,13 +203,13 @@ export function CategoryManager({
         setError(
           cause instanceof Error
             ? cause.message
-            : 'Categoria excluída, mas os produtos não foram atualizados.',
+            : 'Item excluído, mas os produtos não foram atualizados.',
         )
       }
     }
 
     setEditingId(null)
-    setNotice('Categoria excluída.')
+    setNotice(node.parentId ? 'Marca excluída.' : 'Categoria excluída.')
   }
 
   function startRename(node: ProductCategory) {
@@ -214,11 +226,11 @@ export function CategoryManager({
     setError('')
   }
 
-  function inputRow(depth: number, parentId: string | null) {
+  function inputRow(parentId: string | null) {
     return (
       <div
         className="flex items-center gap-2 py-1.5"
-        style={{ paddingLeft: depth * 18 + 8 }}
+        style={{ paddingLeft: parentId ? 24 : 8 }}
       >
         <Input
           value={addingName}
@@ -230,7 +242,7 @@ export function CategoryManager({
             }
             if (event.key === 'Escape') setAddingTo(null)
           }}
-          placeholder="Nome da nova categoria"
+          placeholder={parentId ? 'Nome da marca (ex.: LG)' : 'Nome da categoria (ex.: Televisão)'}
           autoFocus
           className="h-9 flex-1"
         />
@@ -255,106 +267,6 @@ export function CategoryManager({
     )
   }
 
-  function renderNodes(parentId: string | null, depth: number) {
-    return items
-      .filter((category) => category.parentId === parentId)
-      .map((node) => {
-        const childCount = items.filter(
-          (category) => category.parentId === node.id,
-        ).length
-        return (
-          <div key={node.id}>
-            <div
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50"
-              style={{ marginLeft: depth * 18 }}
-            >
-              <FolderTree className="h-4 w-4 shrink-0 text-slate-400" />
-              {editingId === node.id ? (
-                <>
-                  <Input
-                    value={editingName}
-                    onChange={(event) => setEditingName(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        void renameCategory(node)
-                      }
-                      if (event.key === 'Escape') setEditingId(null)
-                    }}
-                    className="h-9 flex-1"
-                    autoFocus
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => void renameCategory(node)}
-                    disabled={saving || !editingName.trim()}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditingId(null)}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-800">
-                      {node.name}
-                    </p>
-                    {childCount > 0 ? (
-                      <p className="text-[11px] text-slate-400">
-                        {childCount} marca(s) / subcategoria(s)
-                      </p>
-                    ) : null}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => startAdd(node.id)}
-                    aria-label={`Adicionar subcategoria em ${node.name}`}
-                    title="Adicionar subcategoria"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => startRename(node)}
-                    aria-label={`Renomear ${node.name}`}
-                    title="Renomear"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void removeCategory(node)}
-                    className="text-red-500 hover:bg-red-50 hover:text-red-600"
-                    aria-label={`Excluir ${node.name}`}
-                    title="Excluir"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </>
-              )}
-            </div>
-
-            {addingTo === node.id ? inputRow(depth + 1, node.id) : null}
-            {renderNodes(node.id, depth + 1)}
-          </div>
-        )
-      })
-  }
-
   const roots = items.filter(
     (category) =>
       !category.parentId ||
@@ -365,8 +277,8 @@ export function CategoryManager({
     <Modal
       open={open}
       onClose={onClose}
-      title="Categorias e marcas"
-      description="Crie a categoria (ex.: Amplificador, TV). As marcas entram como subcategorias automaticamente ao cadastrar produtos."
+      title="Organizar categorias e marcas"
+      description="Você também pode criar direto ao cadastrar um produto. Use esta tela para renomear ou limpar."
       size="md"
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -375,21 +287,9 @@ export function CategoryManager({
       }
     >
       <div className="space-y-4">
-        <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-[11px] text-blue-800">
-          <p>
-            <strong>Categoria:</strong> Amplificador · <strong>Marca:</strong>{' '}
-            Taramps · <strong>Modelo:</strong> 400x4
-          </p>
-          <p className="mt-1">
-            Crie só a categoria aqui. Ao cadastrar um produto, informe a marca —
-            ela aparece automaticamente como subcategoria e no menu do
-            orçamento.
-          </p>
-        </div>
-
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Categorias e marcas
+            Categorias → Marcas
           </p>
           <Button
             type="button"
@@ -403,15 +303,169 @@ export function CategoryManager({
           </Button>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-2">
-          {addingTo === 'root' ? inputRow(0, null) : null}
+        <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white p-2">
+          {addingTo === 'root' ? inputRow(null) : null}
           {roots.length === 0 && addingTo !== 'root' ? (
             <p className="px-2 py-6 text-center text-xs text-slate-500">
-              Nenhuma categoria ainda. Clique em{' '}
-              <strong>Nova categoria</strong> para começar.
+              Nenhuma categoria ainda. Elas aparecem aqui automaticamente ao
+              cadastrar produtos, ou clique em <strong>Nova categoria</strong>.
             </p>
           ) : (
-            renderNodes(null, 0)
+            roots.map((root) => {
+              const brands = items.filter((item) => item.parentId === root.id)
+              return (
+                <div key={root.id} className="py-1.5">
+                  <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
+                    <Folder className="h-4 w-4 shrink-0 text-blue-600" />
+                    {editingId === root.id ? (
+                      <>
+                        <Input
+                          value={editingName}
+                          onChange={(event) => setEditingName(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              void renameCategory(root)
+                            }
+                            if (event.key === 'Escape') setEditingId(null)
+                          }}
+                          className="h-9 flex-1"
+                          autoFocus
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => void renameCategory(root)}
+                          disabled={saving || !editingName.trim()}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditingId(null)}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-slate-800">
+                            {root.name}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => startAdd(root.id)}
+                          title="Adicionar marca"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Marca
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => startRename(root)}
+                          aria-label={`Renomear ${root.name}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void removeCategory(root)}
+                          className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                          aria-label={`Excluir ${root.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
+
+                  {addingTo === root.id ? inputRow(root.id) : null}
+
+                  {brands.length > 0 ? (
+                    <div className="mt-1 space-y-0.5 pl-6">
+                      {brands.map((brand) => (
+                        <div
+                          key={brand.id}
+                          className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-50"
+                        >
+                          <Tag className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          {editingId === brand.id ? (
+                            <>
+                              <Input
+                                value={editingName}
+                                onChange={(event) =>
+                                  setEditingName(event.target.value)
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault()
+                                    void renameCategory(brand)
+                                  }
+                                  if (event.key === 'Escape') setEditingId(null)
+                                }}
+                                className="h-8 flex-1"
+                                autoFocus
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => void renameCategory(brand)}
+                                disabled={saving || !editingName.trim()}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setEditingId(null)}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-700">
+                                {brand.name}
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => startRename(brand)}
+                                aria-label={`Renomear ${brand.name}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void removeCategory(brand)}
+                                className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                                aria-label={`Excluir ${brand.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })
           )}
         </div>
 
@@ -425,10 +479,6 @@ export function CategoryManager({
             {error}
           </p>
         ) : null}
-        <p className="text-[11px] text-slate-500">
-          As alterações são salvas automaticamente. Ao renomear uma categoria,
-          os produtos ligados a ela também são atualizados.
-        </p>
       </div>
     </Modal>
   )

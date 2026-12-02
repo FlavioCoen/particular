@@ -7,6 +7,7 @@ import {
   Info,
   Plus,
   Save,
+  Search,
   Store,
   Trash2,
   Wrench,
@@ -59,11 +60,15 @@ import {
   unitLabel,
 } from '../lib/pricing'
 import {
+  allCategoryNames,
   brandNamesForCategory,
-  productsInPath,
-  rootCategories,
+  hasUnbrandedInCategory,
+  hasUncategorizedProducts,
+  productsInCategoryAndBrand,
   splitCategoryPath,
+  UNBRANDED_KEY,
 } from '../lib/categories'
+import { fold } from '../lib/format'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
 import {
   findVariant,
@@ -1278,6 +1283,8 @@ function SummaryRow({
 
 interface AddState {
   productId: string
+  /** Usado apenas no modo avulso: 'unit' ou 'service'. */
+  customKind: 'unit' | 'service'
   /** Grupo de opção -> opção escolhida. */
   selections: Record<string, string>
   description: string
@@ -1289,6 +1296,7 @@ interface AddState {
 
 const emptyAdd: AddState = {
   productId: '',
+  customKind: 'unit',
   selections: {},
   description: '',
   qty: '1',
@@ -1308,33 +1316,94 @@ function AddItemPanel({
   taxPct: number
   onAdd: (item: QuoteItem) => void
 }) {
+  const [mode, setMode] = useState<'catalog' | 'custom'>(() =>
+    products.length > 0 ? 'catalog' : 'custom',
+  )
   const [add, setAdd] = useState<AddState>(emptyAdd)
-  const [rootPath, setRootPath] = useState('')
-  const [brand, setBrand] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('')
+  const [selectedBrand, setSelectedBrand] = useState('')
+  const [quickSearch, setQuickSearch] = useState('')
   const [error, setError] = useState('')
 
-  const roots = rootCategories(categories)
-  const brands = rootPath
-    ? brandNamesForCategory(categories, rootPath, products)
-    : []
-  const visibleProducts = productsInPath(products, rootPath, brand)
+  const categoryNames = useMemo(
+    () => allCategoryNames(categories, products),
+    [categories, products],
+  )
+  const showUncategorized = useMemo(
+    () => hasUncategorizedProducts(products),
+    [products],
+  )
+  const brands = useMemo(() => {
+    if (!selectedCategory || selectedCategory === UNBRANDED_KEY) return []
+    return brandNamesForCategory(categories, selectedCategory, products)
+  }, [categories, selectedCategory, products])
+  const showUnbrandedInCat = useMemo(
+    () =>
+      Boolean(
+        selectedCategory &&
+          selectedCategory !== UNBRANDED_KEY &&
+          brands.length > 0 &&
+          hasUnbrandedInCategory(products, selectedCategory),
+      ),
+    [products, selectedCategory, brands.length],
+  )
 
-  function changeCategory(nextRoot: string) {
-    setRootPath(nextRoot)
-    setBrand('')
+  const searchTerm = fold(quickSearch)
+  const searchMatches = useMemo(() => {
+    if (!searchTerm) return []
+    return products.filter(
+      (item) =>
+        fold(item.name).includes(searchTerm) ||
+        fold(item.category).includes(searchTerm),
+    )
+  }, [products, searchTerm])
+
+  const needsBrandStep =
+    Boolean(selectedCategory) &&
+    selectedCategory !== UNBRANDED_KEY &&
+    brands.length > 0
+  const readyForModels =
+    Boolean(selectedCategory) && (!needsBrandStep || Boolean(selectedBrand))
+
+  const visibleModels = useMemo(() => {
+    if (!readyForModels) return []
+    return productsInCategoryAndBrand(
+      products,
+      selectedCategory,
+      selectedBrand,
+    )
+  }, [products, readyForModels, selectedCategory, selectedBrand])
+
+  function resetSelection() {
     setAdd(emptyAdd)
     setError('')
   }
 
-  function changeBrand(nextBrand: string) {
-    setBrand(nextBrand)
-    setAdd(emptyAdd)
-    setError('')
+  function pickCategory(category: string) {
+    setSelectedCategory(category)
+    setSelectedBrand('')
+    setQuickSearch('')
+    resetSelection()
+  }
+
+  function pickBrand(brand: string) {
+    setSelectedBrand(brand)
+    resetSelection()
+  }
+
+  function clearCatalogSteps() {
+    setSelectedCategory('')
+    setSelectedBrand('')
+    setQuickSearch('')
+    resetSelection()
   }
 
   const product = products.find((item) => item.id === add.productId) ?? null
-  const isArea = product?.kind === 'area'
-  const isFixed = product?.basis === 'fixed'
+  const isArea = mode === 'catalog' && product?.kind === 'area'
+  const isFixed =
+    mode === 'catalog'
+      ? product?.basis === 'fixed'
+      : add.customKind === 'service'
   const area = safeNumber(add.width) * safeNumber(add.height)
   const price = safeNumber(add.price)
   const qty = isArea ? area : isFixed ? 1 : safeNumber(add.qty)
@@ -1362,7 +1431,8 @@ function AddItemPanel({
       return
     }
     const salePrice = productSalePrice(selected, taxPct)
-    const brandName = splitCategoryPath(selected.category).brand
+    const parsed = splitCategoryPath(selected.category)
+    const brandName = parsed.brand
     const description =
       brandName &&
       !selected.name
@@ -1372,6 +1442,7 @@ function AddItemPanel({
         : selected.name
     setAdd({
       productId,
+      customKind: 'unit',
       selections: {},
       description,
       qty: '1',
@@ -1409,11 +1480,15 @@ function AddItemPanel({
 
   function handleAdd() {
     setError('')
+    if (mode === 'catalog' && !product) {
+      setError('Escolha um modelo no catálogo ou mude para "Item avulso".')
+      return
+    }
     if (!add.description.trim()) {
       setError('Informe a descrição do item.')
       return
     }
-    if (product?.kind === 'area' && (!area || area <= 0)) {
+    if (mode === 'catalog' && product?.kind === 'area' && (!area || area <= 0)) {
       setError('Informe largura e altura para calcular a área.')
       return
     }
@@ -1428,9 +1503,9 @@ function AddItemPanel({
 
     let variantLabel = ''
     let variantOptions: QuoteItem['variant'] = undefined
-    let unitCost = product ? productCostPerBasis(product) : 0
+    let unitCost = mode === 'catalog' && product ? productCostPerBasis(product) : 0
 
-    if (product && hasVariants) {
+    if (mode === 'catalog' && product && hasVariants) {
       for (const group of optionGroups) {
         if (!add.selections[group.id]) {
           setError(`Escolha ${group.name || 'uma opção'}.`)
@@ -1450,14 +1525,24 @@ function AddItemPanel({
       unitCost = variant.cost ?? productCostPerBasis(product)
     }
 
-    const kind = product?.kind ?? 'unit'
-    const basis: PriceBasis = product?.basis ?? 'unit'
+    const kind =
+      mode === 'catalog'
+        ? (product?.kind ?? 'unit')
+        : add.customKind === 'service'
+          ? 'service'
+          : 'unit'
+    const basis: PriceBasis =
+      mode === 'catalog'
+        ? (product?.basis ?? 'unit')
+        : add.customKind === 'service'
+          ? 'fixed'
+          : 'unit'
     const widthCm = kind === 'area' ? safeNumber(add.width) : null
     const heightCm = kind === 'area' ? safeNumber(add.height) : null
 
     const item: QuoteItem = {
       id: newId(),
-      productId: product?.id ?? null,
+      productId: mode === 'catalog' ? (product?.id ?? null) : null,
       kind,
       basis,
       description: add.description.trim(),
@@ -1476,234 +1561,529 @@ function AddItemPanel({
     item.costTotal = itemCostTotal(item)
     onAdd(item)
     setAdd(emptyAdd)
+    setQuickSearch('')
+  }
+
+  function displayPrice(item: Product): string {
+    const hasVar = productHasVariants(item)
+    const value = hasVar
+      ? Math.min(...item.variants.map((variant) => variant.price))
+      : productSalePrice(item, taxPct)
+    const formatted =
+      item.kind === 'area' ? `R$ ${decimal(value, 4)}/cm²` : brl(value)
+    return hasVar ? `a partir de ${formatted}` : formatted
   }
 
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        <Plus className="h-3.5 w-3.5" />
-        Adicionar item
-      </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-12">
-        <Field label="Categoria" className="sm:col-span-4">
-          <Select
-            value={rootPath}
-            onChange={(event) => changeCategory(event.target.value)}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+          <Plus className="h-3.5 w-3.5" />
+          Adicionar item ao orçamento
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('catalog')
+              resetSelection()
+            }}
+            className={cn(
+              'rounded-md px-3 py-1 text-xs font-medium transition',
+              mode === 'catalog'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900',
+            )}
           >
-            <option value="">Todas as categorias</option>
-            {roots.map((category) => (
-              <option key={category.id} value={category.path}>
-                {category.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-
-        {rootPath ? (
-          <Field label="Marca" className="sm:col-span-4">
-            <Select
-              value={brand}
-              onChange={(event) => changeBrand(event.target.value)}
-            >
-              <option value="">Todas as marcas</option>
-              {brands.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
-
-        <Field
-          label="Modelo / produto"
-          className={rootPath ? 'sm:col-span-4' : 'sm:col-span-8'}
-          hint="“Item avulso” serve para produto ou serviço urgente, na pressa ou não cadastrado."
-        >
-          <Select
-            value={add.productId}
-            onChange={(event) => selectProduct(event.target.value)}
+            Do catálogo
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('custom')
+              resetSelection()
+            }}
+            className={cn(
+              'rounded-md px-3 py-1 text-xs font-medium transition',
+              mode === 'custom'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900',
+            )}
           >
-            <option value="">Item avulso / urgente (não cadastrado)</option>
-            {visibleProducts.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-                {item.kind === 'area' ? ' (cm²)' : ''}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Descrição no orçamento" className="sm:col-span-9">
-          <Input
-            value={add.description}
-            onChange={(event) =>
-              setAdd((current) => ({
-                ...current,
-                description: event.target.value,
-              }))
-            }
-            placeholder="Ex.: Película G20 — vidro traseiro"
-          />
-        </Field>
-
-        {rootPath && visibleProducts.length === 0 ? (
-          <p className="text-[11px] text-amber-700 sm:col-span-12">
-            Nenhum produto cadastrado nessa categoria/marca. Cadastre em
-            Produtos ou use o item avulso.
-          </p>
-        ) : null}
-
-        {hasVariants
-          ? optionGroups.map((group) => (
-              <Field
-                key={group.id}
-                label={group.name || 'Opção'}
-                className="sm:col-span-4"
-              >
-                <Select
-                  value={add.selections[group.id] ?? ''}
-                  onChange={(event) =>
-                    selectOption(group.id, event.target.value)
-                  }
-                >
-                  <option value="">Escolher…</option>
-                  {group.options.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            ))
-          : null}
-
-        {isArea ? (
-          <>
-            <Field label="Largura (cm)" className="sm:col-span-2">
-              <Input
-                type="number"
-                min="0"
-                step="0.1"
-                value={add.width}
-                onChange={(event) =>
-                  setAdd((current) => ({
-                    ...current,
-                    width: event.target.value,
-                  }))
-                }
-                placeholder="100"
-              />
-            </Field>
-            <Field label="Altura (cm)" className="sm:col-span-2">
-              <Input
-                type="number"
-                min="0"
-                step="0.1"
-                value={add.height}
-                onChange={(event) =>
-                  setAdd((current) => ({
-                    ...current,
-                    height: event.target.value,
-                  }))
-                }
-                placeholder="60"
-              />
-            </Field>
-            <Field label="Preço por cm² (R$)" className="sm:col-span-3">
-              <Input
-                type="number"
-                min="0"
-                step="0.0001"
-                value={add.price}
-                onChange={(event) =>
-                  setAdd((current) => ({
-                    ...current,
-                    price: event.target.value,
-                  }))
-                }
-              />
-            </Field>
-          </>
-        ) : (
-          <>
-            <Field
-              label={
-                isFixed ? 'Quantidade' : product?.basis === 'hour' ? 'Horas' : 'Quantidade'
-              }
-              className="sm:col-span-2"
-            >
-              <Input
-                type="number"
-                min="0"
-                step="0.5"
-                value={isFixed ? '1' : add.qty}
-                onChange={(event) =>
-                  setAdd((current) => ({
-                    ...current,
-                    qty: event.target.value,
-                  }))
-                }
-                disabled={isFixed}
-              />
-            </Field>
-            <Field
-              label={
-                product?.kind === 'service'
-                  ? product.basis === 'hour'
-                    ? 'Valor da hora (R$)'
-                    : 'Valor do serviço (R$)'
-                  : 'Preço unitário (R$)'
-              }
-              className="sm:col-span-3"
-            >
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                value={add.price}
-                onChange={(event) =>
-                  setAdd((current) => ({
-                    ...current,
-                    price: event.target.value,
-                  }))
-                }
-              />
-            </Field>
-          </>
-        )}
-
-        <div className="flex items-end sm:col-span-3">
-          <Button className="w-full" onClick={handleAdd}>
-            <Plus className="h-4 w-4" />
-            Adicionar
-          </Button>
+            Item avulso
+          </button>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-slate-500">
-          {isArea ? (
-            <>
-              {decimal(area, 0)} cm² · {decimal(area / 10000, 2)} m² ·{' '}
-              {product?.description || 'Película'}
-            </>
+      {mode === 'catalog' ? (
+        <div className="mt-3 space-y-3">
+          {products.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-xs text-slate-500">
+              <p>Nenhum produto cadastrado no catálogo ainda.</p>
+              <div className="mt-2 flex flex-wrap justify-center gap-2">
+                <Link to="/produtos">
+                  <Button variant="secondary" size="sm">
+                    Ir para Catálogo
+                  </Button>
+                </Link>
+                <Button size="sm" onClick={() => setMode('custom')}>
+                  Lançar item avulso
+                </Button>
+              </div>
+            </div>
           ) : (
             <>
-              {product
-                ? `${product.description || product.category || 'Item do catálogo'}`
-                : 'Item avulso'}
-              {chosenLabel ? ` · ${chosenLabel}` : ''}
+              {/* Busca rápida opcional */}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  value={quickSearch}
+                  onChange={(event) => {
+                    setQuickSearch(event.target.value)
+                    setError('')
+                  }}
+                  placeholder="Busca rápida por modelo ou marca (ou navegue abaixo por categoria)…"
+                  className="bg-white pl-9"
+                />
+              </div>
+
+              {searchTerm ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>
+                      {searchMatches.length} resultado(s) para "{quickSearch}"
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuickSearch('')}
+                      className="font-medium text-blue-600 hover:underline"
+                    >
+                      Limpar busca
+                    </button>
+                  </div>
+                  {searchMatches.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-3 text-center text-xs text-slate-500">
+                      Nenhum produto encontrado. Use a aba{' '}
+                      <button
+                        type="button"
+                        onClick={() => setMode('custom')}
+                        className="font-semibold text-blue-600 underline"
+                      >
+                        Item avulso
+                      </button>{' '}
+                      se quiser lançar na hora.
+                    </p>
+                  ) : (
+                    <div className="grid max-h-56 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {searchMatches.map((item) => {
+                        const isSelected = add.productId === item.id
+                        const parsed = splitCategoryPath(item.category)
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => selectProduct(item.id)}
+                            className={cn(
+                              'flex flex-col items-start justify-between rounded-lg border bg-white p-3 text-left transition',
+                              isSelected
+                                ? 'border-blue-600 ring-2 ring-blue-100'
+                                : 'border-slate-200 hover:border-blue-300',
+                            )}
+                          >
+                            <div className="w-full">
+                              <p className="text-[11px] font-medium text-slate-500">
+                                {parsed.root || 'Geral'}
+                                {parsed.brand ? ` · ${parsed.brand}` : ''}
+                              </p>
+                              <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                                {item.name}
+                              </p>
+                            </div>
+                            <p className="mt-1.5 text-xs font-bold text-blue-700">
+                              {displayPrice(item)}
+                            </p>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid gap-3 rounded-lg border border-slate-200 bg-white p-3.5 sm:grid-cols-12">
+                  {/* 1. Categoria (lista suspensa) */}
+                  <Field
+                    label="1. Categoria"
+                    htmlFor="catalog-category-select"
+                    className={
+                      !selectedCategory
+                        ? 'sm:col-span-12'
+                        : needsBrandStep
+                          ? 'sm:col-span-4'
+                          : 'sm:col-span-5'
+                    }
+                  >
+                    <Select
+                      id="catalog-category-select"
+                      value={selectedCategory}
+                      onChange={(event) =>
+                        event.target.value
+                          ? pickCategory(event.target.value)
+                          : clearCatalogSteps()
+                      }
+                    >
+                      <option value="">Selecione a categoria…</option>
+                      {categoryNames.map((cat) => {
+                        const count = productsInCategoryAndBrand(
+                          products,
+                          cat,
+                        ).length
+                        return (
+                          <option key={cat} value={cat}>
+                            {cat} ({count})
+                          </option>
+                        )
+                      })}
+                      {showUncategorized ? (
+                        <option value={UNBRANDED_KEY}>
+                          Sem categoria (
+                          {
+                            productsInCategoryAndBrand(products, UNBRANDED_KEY)
+                              .length
+                          }
+                          )
+                        </option>
+                      ) : null}
+                    </Select>
+                  </Field>
+
+                  {/* 2. Marca (lista suspensa que aparece só após escolher a categoria) */}
+                  {needsBrandStep ? (
+                    <Field
+                      label="2. Marca"
+                      htmlFor="catalog-brand-select"
+                      className="sm:col-span-4"
+                    >
+                      <Select
+                        id="catalog-brand-select"
+                        value={selectedBrand}
+                        onChange={(event) => pickBrand(event.target.value)}
+                      >
+                        <option value="">Selecione a marca…</option>
+                        {brands.map((brandName) => {
+                          const count = productsInCategoryAndBrand(
+                            products,
+                            selectedCategory,
+                            brandName,
+                          ).length
+                          return (
+                            <option key={brandName} value={brandName}>
+                              {brandName} ({count})
+                            </option>
+                          )
+                        })}
+                        {showUnbrandedInCat ? (
+                          <option value={UNBRANDED_KEY}>
+                            Sem marca (
+                            {
+                              productsInCategoryAndBrand(
+                                products,
+                                selectedCategory,
+                                UNBRANDED_KEY,
+                              ).length
+                            }
+                            )
+                          </option>
+                        ) : null}
+                      </Select>
+                    </Field>
+                  ) : null}
+
+                  {/* 3. Modelo / Produto (lista suspensa só da categoria/marca escolhida) */}
+                  {readyForModels ? (
+                    <Field
+                      label={needsBrandStep ? '3. Modelo / produto' : '2. Modelo / produto'}
+                      htmlFor="catalog-model-select"
+                      className={needsBrandStep ? 'sm:col-span-4' : 'sm:col-span-7'}
+                    >
+                      <Select
+                        id="catalog-model-select"
+                        value={add.productId}
+                        onChange={(event) => selectProduct(event.target.value)}
+                      >
+                        <option value="">Selecione o modelo…</option>
+                        {visibleModels.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name} — {displayPrice(item)}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Detalhes do modelo escolhido para lançar no orçamento */}
+              {product ? (
+                <div className="rounded-xl border border-blue-200 bg-white p-4 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                    <div>
+                      <p className="text-xs font-semibold text-blue-700">
+                        Modelo selecionado
+                      </p>
+                      <p className="text-sm font-bold text-slate-900">
+                        {product.name}
+                        {chosenLabel ? (
+                          <span className="font-normal text-slate-500">
+                            {' '}
+                            · {chosenLabel}
+                          </span>
+                        ) : null}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={resetSelection}
+                    >
+                      Trocar modelo
+                    </Button>
+                  </div>
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-12">
+                    <Field
+                      label="Descrição no orçamento"
+                      htmlFor="add-catalog-description"
+                      className="sm:col-span-12"
+                    >
+                      <Input
+                        id="add-catalog-description"
+                        value={add.description}
+                        onChange={(event) =>
+                          setAdd((current) => ({
+                            ...current,
+                            description: event.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+
+                    {hasVariants
+                      ? optionGroups.map((group) => (
+                          <Field
+                            key={group.id}
+                            label={group.name || 'Opção'}
+                            className="sm:col-span-4"
+                          >
+                            <Select
+                              value={add.selections[group.id] ?? ''}
+                              onChange={(event) =>
+                                selectOption(group.id, event.target.value)
+                              }
+                            >
+                              <option value="">Escolher…</option>
+                              {group.options.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                        ))
+                      : null}
+
+                    {isArea ? (
+                      <>
+                        <Field label="Largura (cm)" className="sm:col-span-3">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={add.width}
+                            onChange={(event) =>
+                              setAdd((current) => ({
+                                ...current,
+                                width: event.target.value,
+                              }))
+                            }
+                            placeholder="100"
+                          />
+                        </Field>
+                        <Field label="Altura (cm)" className="sm:col-span-3">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={add.height}
+                            onChange={(event) =>
+                              setAdd((current) => ({
+                                ...current,
+                                height: event.target.value,
+                              }))
+                            }
+                            placeholder="60"
+                          />
+                        </Field>
+                        <Field label="Preço por cm² (R$)" className="sm:col-span-3">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.0001"
+                            value={add.price}
+                            onChange={(event) =>
+                              setAdd((current) => ({
+                                ...current,
+                                price: event.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                      </>
+                    ) : (
+                      <>
+                        <Field
+                          label={
+                            isFixed
+                              ? 'Quantidade'
+                              : product.basis === 'hour'
+                                ? 'Horas'
+                                : 'Quantidade'
+                          }
+                          htmlFor="add-catalog-qty"
+                          className="sm:col-span-3"
+                        >
+                          <Input
+                            id="add-catalog-qty"
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={isFixed ? '1' : add.qty}
+                            onChange={(event) =>
+                              setAdd((current) => ({
+                                ...current,
+                                qty: event.target.value,
+                              }))
+                            }
+                            disabled={isFixed}
+                          />
+                        </Field>
+                        <Field
+                          label={
+                            product.kind === 'service'
+                              ? product.basis === 'hour'
+                                ? 'Valor da hora (R$)'
+                                : 'Valor do serviço (R$)'
+                              : 'Preço unitário (R$)'
+                          }
+                          htmlFor="add-catalog-price"
+                          className="sm:col-span-4"
+                        >
+                          <Input
+                            id="add-catalog-price"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={add.price}
+                            onChange={(event) =>
+                              setAdd((current) => ({
+                                ...current,
+                                price: event.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                      </>
+                    )}
+
+                    <div className="flex items-end sm:col-span-5">
+                      <Button className="w-full" onClick={handleAdd}>
+                        <Plus className="h-4 w-4" />
+                        Adicionar ({brl(preview)})
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </>
           )}
-        </span>
-        <span className="font-semibold text-slate-800">
-          Subtotal: {brl(preview)}
-        </span>
-      </div>
+        </div>
+      ) : (
+        <div className="mt-3 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-12">
+          <Field label="Tipo" className="sm:col-span-4">
+            <Select
+              value={add.customKind}
+              onChange={(event) =>
+                setAdd((current) => ({
+                  ...current,
+                  customKind: event.target.value as 'unit' | 'service',
+                }))
+              }
+            >
+              <option value="unit">Produto / peça</option>
+              <option value="service">Serviço / mão de obra</option>
+            </Select>
+          </Field>
+          <Field label="Descrição no orçamento" className="sm:col-span-8">
+            <Input
+              value={add.description}
+              onChange={(event) =>
+                setAdd((current) => ({
+                  ...current,
+                  description: event.target.value,
+                }))
+              }
+              placeholder="Ex.: Cabo RCA 5m ou Instalação elétrica"
+            />
+          </Field>
+          <Field label="Quantidade" className="sm:col-span-3">
+            <Input
+              type="number"
+              min="0"
+              step="0.5"
+              value={isFixed ? '1' : add.qty}
+              onChange={(event) =>
+                setAdd((current) => ({
+                  ...current,
+                  qty: event.target.value,
+                }))
+              }
+              disabled={isFixed}
+            />
+          </Field>
+          <Field
+            label={
+              add.customKind === 'service'
+                ? 'Valor do serviço (R$)'
+                : 'Preço unitário (R$)'
+            }
+            className="sm:col-span-4"
+          >
+            <Input
+              type="number"
+              min="0"
+              step="0.01"
+              value={add.price}
+              onChange={(event) =>
+                setAdd((current) => ({
+                  ...current,
+                  price: event.target.value,
+                }))
+              }
+              placeholder="0,00"
+            />
+          </Field>
+          <div className="flex items-end sm:col-span-5">
+            <Button className="w-full" onClick={handleAdd}>
+              <Plus className="h-4 w-4" />
+              Adicionar ({brl(preview)})
+            </Button>
+          </div>
+        </div>
+      )}
 
       {error ? (
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-red-600">
-          <Info className="h-3.5 w-3.5" />
+        <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+          <Info className="h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
       ) : null}

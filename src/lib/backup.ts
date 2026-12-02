@@ -78,11 +78,48 @@ export async function importBackup(file: File): Promise<BackupFile> {
     throw new Error('Este arquivo não é um backup do aplicativo de orçamentos.')
   }
 
-  const products = assertArray(data.products, 'products') as Product[]
+  const fallbackSettings = createDefaultSettings()
+  const rawSettings = (data.settings ?? fallbackSettings) as Partial<Settings>
+  const settings: Settings = {
+    id: 'app',
+    company: {
+      ...fallbackSettings.company,
+      ...(rawSettings.company ?? {}),
+    },
+    defaults: {
+      ...fallbackSettings.defaults,
+      ...(rawSettings.defaults ?? {}),
+      cardFees: Array.from({ length: 12 }, (_, index) =>
+        Number(rawSettings.defaults?.cardFees?.[index] ?? 0) || 0,
+      ),
+      categories: Array.isArray(rawSettings.defaults?.categories)
+        ? rawSettings.defaults.categories
+        : [],
+    },
+    updatedAt: rawSettings.updatedAt ?? new Date().toISOString(),
+  }
+
+  const products = (assertArray(data.products, 'products') as Product[]).map(
+    (product) => ({
+      ...product,
+      optionGroups: Array.isArray(product.optionGroups)
+        ? product.optionGroups
+        : [],
+      variants: Array.isArray(product.variants) ? product.variants : [],
+    }),
+  )
   const clients = assertArray(data.clients, 'clients') as Client[]
   const vehicles = assertArray(data.vehicles, 'vehicles') as Vehicle[]
-  const quotes = assertArray(data.quotes, 'quotes') as Quote[]
-  const settings = (data.settings ?? createDefaultSettings()) as Settings
+  const quotes = (assertArray(data.quotes, 'quotes') as Quote[]).map(
+    (quote) => ({
+      ...quote,
+      payment: {
+        ...quote.payment,
+        passCardFee: quote.payment?.passCardFee !== false,
+      },
+      items: Array.isArray(quote.items) ? quote.items : [],
+    }),
+  )
 
   await replaceAllData({ settings, products, clients, vehicles, quotes })
 

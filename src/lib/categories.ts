@@ -3,6 +3,9 @@ import type { Product, ProductCategory } from '../db/types'
 /** Separador usado no caminho da categoria salvo no produto. */
 export const CATEGORY_SEPARATOR = ' > '
 
+/** Valor sentinela para filtrar produtos sem marca dentro de uma categoria. */
+export const UNBRANDED_KEY = '__none__'
+
 export interface CategoryNode extends ProductCategory {
   /** Caminho completo, ex.: "Amplificadores > Banda". */
   path: string
@@ -81,52 +84,7 @@ export function categoryPathLabel(
   return categoryPathLabels(categories, id).join(CATEGORY_SEPARATOR)
 }
 
-/** Todos os caminhos do nó e dos descendentes. */
-export function categoryPathsWithDescendants(
-  categories: ProductCategory[],
-  id: string,
-): string[] {
-  return flattenCategories(categories)
-    .filter((node) => {
-      const path = categoryPathLabels(categories, node.id)
-      const selected = categoryPathLabels(categories, id)
-      return selected.every((label, index) => path[index] === label)
-    })
-    .map((node) => node.path)
-}
-
-/** Produtos do nó escolhido, incluindo subcategorias. */
-export function productsInCategory(
-  products: Product[],
-  categories: ProductCategory[],
-  categoryId: string | null,
-): Product[] {
-  if (!categoryId) return products
-  const paths = categoryPathsWithDescendants(categories, categoryId)
-  if (paths.length === 0) return products
-  return products.filter((product) =>
-    paths.some(
-      (path) =>
-        product.category === path ||
-        product.category.startsWith(`${path}${CATEGORY_SEPARATOR}`),
-    ),
-  )
-}
-
-/** Opções de categoria para o cadastro do produto (caminho completo). */
-export function categorySelectOptions(categories: ProductCategory[]): Array<{
-  value: string
-  label: string
-  depth: number
-}> {
-  return flattenCategories(categories).map((node) => ({
-    value: node.path,
-    label: node.path,
-    depth: node.depth,
-  }))
-}
-
-/** Categorias de primeiro nível (o que o lojista chama de "categoria"). */
+/** Categorias de primeiro nível cadastradas. */
 export function rootCategories(categories: ProductCategory[]): CategoryNode[] {
   return flattenCategories(categories).filter((node) => node.depth === 0)
 }
@@ -149,6 +107,38 @@ export function splitCategoryPath(path: string): {
   }
 }
 
+export function buildCategoryPath(categoryName: string, brandName = ''): string {
+  const category = categoryName.trim()
+  const brand = brandName.trim()
+  if (!category) return ''
+  return brand ? `${category}${CATEGORY_SEPARATOR}${brand}` : category
+}
+
+function addUniqueName(map: Map<string, string>, raw: string): void {
+  const trimmed = raw.trim()
+  if (!trimmed) return
+  const key = trimmed.toLocaleLowerCase('pt-BR')
+  if (!map.has(key)) map.set(key, trimmed)
+}
+
+/**
+ * Todas as categorias disponíveis (cadastradas + já usadas nos produtos).
+ */
+export function allCategoryNames(
+  categories: ProductCategory[],
+  products: Product[] = [],
+): string[] {
+  const map = new Map<string, string>()
+  for (const root of rootCategories(categories)) {
+    addUniqueName(map, root.name)
+  }
+  for (const product of products) {
+    const parsed = splitCategoryPath(product.category)
+    addUniqueName(map, parsed.root)
+  }
+  return [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+}
+
 /**
  * Marcas de uma categoria: subcategorias cadastradas + marcas que já
  * aparecem nos produtos (para funcionar mesmo sem cadastro prévio).
@@ -158,20 +148,63 @@ export function brandNamesForCategory(
   rootPath: string,
   products: Product[] = [],
 ): string[] {
-  const names = new Set<string>()
-  const root = flattenCategories(categories).find(
-    (node) => node.depth === 0 && node.path === rootPath,
+  const target = rootPath.trim().toLocaleLowerCase('pt-BR')
+  if (!target) return []
+
+  const map = new Map<string, string>()
+  const root = rootCategories(categories).find(
+    (node) => node.name.trim().toLocaleLowerCase('pt-BR') === target,
   )
   if (root) {
     for (const child of categoryChildren(categories, root.id)) {
-      names.add(child.name)
+      addUniqueName(map, child.name)
     }
   }
   for (const product of products) {
     const parsed = splitCategoryPath(product.category)
-    if (parsed.root === rootPath && parsed.brand) names.add(parsed.brand)
+    if (parsed.root.toLocaleLowerCase('pt-BR') === target && parsed.brand) {
+      addUniqueName(map, parsed.brand)
+    }
   }
-  return [...names].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  return [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+}
+
+export function hasUnbrandedInCategory(
+  products: Product[],
+  categoryName: string,
+): boolean {
+  const target = categoryName.trim().toLocaleLowerCase('pt-BR')
+  if (!target) return false
+  return products.some((product) => {
+    const parsed = splitCategoryPath(product.category)
+    return parsed.root.toLocaleLowerCase('pt-BR') === target && !parsed.brand
+  })
+}
+
+export function hasUncategorizedProducts(products: Product[]): boolean {
+  return products.some((product) => !splitCategoryPath(product.category).root)
+}
+
+/** Produtos filtrados por categoria e marca (suporta UNBRANDED_KEY). */
+export function productsInCategoryAndBrand(
+  products: Product[],
+  categoryName: string,
+  brandName = '',
+): Product[] {
+  const targetCategory = categoryName.trim().toLocaleLowerCase('pt-BR')
+  if (!targetCategory) return products
+  if (targetCategory === UNBRANDED_KEY) {
+    return products.filter((product) => !splitCategoryPath(product.category).root)
+  }
+
+  const targetBrand = brandName.trim().toLocaleLowerCase('pt-BR')
+  return products.filter((product) => {
+    const parsed = splitCategoryPath(product.category)
+    if (parsed.root.toLocaleLowerCase('pt-BR') !== targetCategory) return false
+    if (!targetBrand) return true
+    if (brandName === UNBRANDED_KEY) return !parsed.brand
+    return parsed.brand.toLocaleLowerCase('pt-BR') === targetBrand
+  })
 }
 
 /** Produtos da categoria (e da marca, quando informada). */
@@ -180,13 +213,5 @@ export function productsInPath(
   rootPath: string,
   brand = '',
 ): Product[] {
-  if (!rootPath) return products
-  const prefix = brand
-    ? `${rootPath}${CATEGORY_SEPARATOR}${brand}`
-    : rootPath
-  return products.filter(
-    (product) =>
-      product.category === prefix ||
-      product.category.startsWith(`${prefix}${CATEGORY_SEPARATOR}`),
-  )
+  return productsInCategoryAndBrand(products, rootPath, brand)
 }

@@ -72,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [recovery, setRecovery] = useState(false)
   const mounted = useRef(true)
+  const loadedUserId = useRef<string | null>(null)
 
   const loadProfile = useCallback(async (userId: string) => {
     if (!supabase) return
@@ -86,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null)
       return
     }
+    loadedUserId.current = userId
     setProfile((data as Profile | null) ?? null)
   }, [])
 
@@ -94,20 +96,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) return
     let active = true
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return
-      setSession(data.session)
-      if (data.session) void loadProfile(data.session.user.id)
-      setLoading(false)
-    })
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!active) return
+        setSession(data.session)
+        if (data.session) {
+          await loadProfile(data.session.user.id)
+        } else {
+          loadedUserId.current = null
+        }
+        if (active) setLoading(false)
+      })
+      .catch(() => {
+        if (active) setLoading(false)
+      })
 
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (event, next) => {
         if (!active) return
         setSession(next)
         if (event === 'PASSWORD_RECOVERY') setRecovery(true)
-        if (next) void loadProfile(next.user.id)
-        else setProfile(null)
+        if (next) {
+          const needsWait = loadedUserId.current !== next.user.id
+          if (needsWait) setLoading(true)
+          void loadProfile(next.user.id).finally(() => {
+            if (active && needsWait) setLoading(false)
+          })
+        } else {
+          loadedUserId.current = null
+          setProfile(null)
+          setLoading(false)
+        }
       },
     )
 

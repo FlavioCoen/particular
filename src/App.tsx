@@ -77,10 +77,11 @@ function LoadingScreen() {
  * Com Supabase configurado, exige login e aprovação do administrador.
  */
 function Gate() {
-  const { configured, loading, session, status } = useAuth()
+  const { configured, loading, recovery, session, status } = useAuth()
 
   if (!configured) return <AppRoutes />
   if (loading) return <LoadingScreen />
+  if (recovery) return <AuthPage />
   if (!session) return <AuthPage />
   if (status !== 'active') return <PendingPage />
 
