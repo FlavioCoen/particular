@@ -10,6 +10,7 @@ import {
   Menu,
   Package,
   Plus,
+  RefreshCw,
   Settings as SettingsIcon,
   ShieldCheck,
   Users,
@@ -20,6 +21,7 @@ import { CompanyLogo } from './CompanyLogo'
 import { cn } from './ui'
 import { useDataQuery } from '../data/hooks'
 import { getSettings } from '../data/repo'
+import { updateAppNow, usePwaState } from '../lib/pwa'
 
 interface NavItem {
   to: string
@@ -126,6 +128,7 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
   const { configured, profile, isOwner, signOut } = useAuth()
+  const { updateAvailable, updating } = usePwaState()
   const settings = useDataQuery(getSettings, [])
   const companyName =
     settings?.company.name ?? profile?.company_name ?? 'Minha Empresa'
@@ -282,6 +285,27 @@ export default function Layout() {
 
       <div className="lg:pl-64">
         <main className="with-mobile-nav mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:pb-10">
+          {updateAvailable ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 shadow-sm">
+              <div className="flex items-center gap-2 font-medium">
+                <RefreshCw
+                  className={cn(
+                    'h-4 w-4 shrink-0 text-emerald-600',
+                    updating && 'animate-spin',
+                  )}
+                />
+                <span>Nova versão do aplicativo disponível!</span>
+              </div>
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => void updateAppNow()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {updating ? 'Atualizando…' : 'Atualizar agora'}
+              </button>
+            </div>
+          ) : null}
           {!configured ? (
             <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
               <HardDrive className="mt-0.5 h-4 w-4 shrink-0" />

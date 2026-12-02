@@ -9,7 +9,9 @@ import {
   ImagePlus,
   Info,
   Percent,
+  RefreshCw,
   Save,
+  Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react'
@@ -28,6 +30,13 @@ import {
   downloadBackup,
   importBackup,
 } from '../lib/backup'
+import {
+  APP_VERSION,
+  checkAppVersion,
+  installApp,
+  updateAppNow,
+  usePwaState,
+} from '../lib/pwa'
 import {
   dateTimeBR,
   formatCnpjCpf,
@@ -117,6 +126,7 @@ export default function SettingsPage() {
   const productCount = useDataQuery(countProducts, [])
   const quoteCount = useDataQuery(countQuotes, [])
   const clientCount = useDataQuery(countClients, [])
+  const pwa = usePwaState()
 
   const [draft, setDraft] = useState<SettingsDraft | null>(null)
   const [message, setMessage] = useState('')
@@ -675,12 +685,112 @@ export default function SettingsPage() {
             </div>
           </Card>
 
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-slate-400" />
+                  Aplicativo no celular
+                </span>
+              }
+              description="Instale na tela inicial e mantenha o app sempre atualizado."
+            />
+            <div className="space-y-3 p-5 text-sm">
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                <span className="text-slate-500">Versão atual</span>
+                <span className="font-mono font-semibold text-slate-800">
+                  v{pwa.appVersion}
+                </span>
+              </div>
+
+              {pwa.updateAvailable ? (
+                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                  Nova versão disponível ({pwa.latestVersion}). Toque abaixo para atualizar.
+                </p>
+              ) : null}
+
+              {pwa.canInstall && !pwa.isStandalone ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="w-full"
+                  onClick={async () => {
+                    const accepted = await installApp()
+                    if (accepted) {
+                      setError('')
+                      setMessage('Aplicativo instalado na tela inicial!')
+                    }
+                  }}
+                >
+                  <Smartphone className="h-4 w-4" />
+                  Instalar aplicativo no celular
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                variant={pwa.updateAvailable ? 'primary' : 'secondary'}
+                className="w-full"
+                disabled={pwa.updating}
+                onClick={() => void updateAppNow()}
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${pwa.updating ? 'animate-spin' : ''}`}
+                />
+                {pwa.updating
+                  ? 'Atualizando…'
+                  : `Atualizar aplicativo (v${pwa.appVersion})`}
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full text-xs"
+                disabled={pwa.checking}
+                onClick={async () => {
+                  const res = await checkAppVersion()
+                  setError('')
+                  if (res.updateAvailable) {
+                    setMessage(
+                      `Nova versão v${res.latestVersion} encontrada! Clique em Atualizar aplicativo.`,
+                    )
+                  } else {
+                    setMessage(
+                      `Você já está na versão mais recente (v${pwa.appVersion}).`,
+                    )
+                  }
+                }}
+              >
+                {pwa.checking ? 'Verificando versão…' : 'Verificar atualizações'}
+              </Button>
+
+              {pwa.isStandalone ? (
+                <p className="text-xs font-medium text-emerald-700">
+                  ✓ Executando como aplicativo instalado.
+                </p>
+              ) : pwa.isIos ? (
+                <p className="text-xs leading-relaxed text-slate-500">
+                  No iPhone/iPad (Safari): toque em{' '}
+                  <strong className="text-slate-700">Compartilhar</strong> e depois
+                  em <strong className="text-slate-700">Adicionar à Tela de Início</strong>.
+                </p>
+              ) : !pwa.canInstall ? (
+                <p className="text-xs leading-relaxed text-slate-500">
+                  No Android (Chrome): toque no menu{' '}
+                  <strong className="text-slate-700">⋮</strong> do navegador e escolha{' '}
+                  <strong className="text-slate-700">Instalar aplicativo</strong> ou{' '}
+                  <strong className="text-slate-700">Adicionar à tela inicial</strong>.
+                </p>
+              ) : null}
+            </div>
+          </Card>
+
           <Card className="bg-slate-900 p-5 text-white">
             <p className="text-sm font-semibold">Sobre este app</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
               {dataMode === 'cloud'
-                ? 'Versão 1.0 · dados salvos na sua conta, protegidos por login. Exporte um backup de vez em quando por segurança.'
-                : 'Versão 1.0 · dados salvos no IndexedDB deste navegador. Limpar os dados do site apaga tudo — mantenha um backup atualizado.'}
+                ? `Versão ${APP_VERSION} · dados salvos na sua conta, protegidos por login. Exporte um backup de vez em quando por segurança.`
+                : `Versão ${APP_VERSION} · dados salvos no IndexedDB deste navegador. Limpar os dados do site apaga tudo — mantenha um backup atualizado.`}
             </p>
             <p className="mt-3 text-[11px] text-slate-500">
               Padrões atuais: imposto estimado{' '}
