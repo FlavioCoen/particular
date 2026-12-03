@@ -588,7 +588,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                     checked={draft.includeVehicle}
                     onChange={(event) =>
                       patch({ includeVehicle: event.target.checked })
@@ -678,7 +678,7 @@ function QuoteEditor({ id }: { id: string | null }) {
               />
 
               {draft.items.length === 0 ? (
-                <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-8 text-center text-sm text-slate-500">
+                <div className="mt-4 rounded-lg border border-dashed border-brand-200 bg-brand-50/50 px-4 py-8 text-center text-sm text-slate-500">
                   Nenhum item adicionado. Escolha um item do catálogo acima.
                 </div>
               ) : (
@@ -686,7 +686,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                 <div className="mt-5 hidden overflow-x-auto md:block">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500">
+                      <tr className="border-b border-brand-200 text-[11px] uppercase tracking-wide text-brand-700">
                         <th className="pb-2 font-medium">Item</th>
                         <th className="pb-2 font-medium">Qtd / medidas</th>
                         <th className="pb-2 font-medium">Preço unit.</th>
@@ -694,9 +694,9 @@ function QuoteEditor({ id }: { id: string | null }) {
                         <th className="pb-2" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-brand-100/80">
                       {draft.items.map((item) => (
-                        <tr key={item.id}>
+                        <tr key={item.id} className="odd:bg-white even:bg-brand-50/50">
                           <td className="py-3 pr-3">
                             <p className="font-medium text-slate-900">
                               {item.description}
@@ -1048,7 +1048,7 @@ function QuoteEditor({ id }: { id: string | null }) {
               <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 sm:col-span-2">
                 <input
                   type="checkbox"
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                   checked={draft.payment.passCardFee !== false}
                   onChange={(event) =>
                     changePassCardFee(event.target.checked)
@@ -1156,7 +1156,7 @@ function QuoteEditor({ id }: { id: string | null }) {
             </div>
           </Card>
 
-          <Card className="border-slate-200 bg-slate-50">
+          <Card className="border-brand-200/70 bg-brand-50/60">
             <CardHeader title="Análise interna" description="Não vai no PDF." />
             <div className="space-y-2 p-5 text-xs">
               <SummaryRow label="Custo dos itens" value={brl(totals.cost)} />
@@ -1232,14 +1232,14 @@ function TypeButton({
       className={cn(
         'flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition',
         active
-          ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
+          ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-100'
           : 'border-slate-200 bg-white hover:border-slate-300',
       )}
     >
       <span
         className={cn(
           'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
-          active ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500',
+          active ? 'bg-brand-100 text-brand-600' : 'bg-slate-100 text-slate-500',
         )}
       >
         {icon}
@@ -1575,9 +1575,9 @@ function AddItemPanel({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <div className="rounded-xl border border-brand-200/70 bg-brand-50/60 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-800">
           <Plus className="h-3.5 w-3.5" />
           Adicionar item ao orçamento
         </div>
@@ -1591,7 +1591,7 @@ function AddItemPanel({
             className={cn(
               'rounded-md px-3 py-1 text-xs font-medium transition',
               mode === 'catalog'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'bg-brand-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900',
             )}
           >
@@ -1606,7 +1606,7 @@ function AddItemPanel({
             className={cn(
               'rounded-md px-3 py-1 text-xs font-medium transition',
               mode === 'custom'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'bg-brand-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900',
             )}
           >
@@ -1656,7 +1656,7 @@ function AddItemPanel({
                     <button
                       type="button"
                       onClick={() => setQuickSearch('')}
-                      className="font-medium text-blue-600 hover:underline"
+                      className="font-medium text-brand-600 hover:underline"
                     >
                       Limpar busca
                     </button>
@@ -1667,7 +1667,7 @@ function AddItemPanel({
                       <button
                         type="button"
                         onClick={() => setMode('custom')}
-                        className="font-semibold text-blue-600 underline"
+                        className="font-semibold text-brand-600 underline"
                       >
                         Item avulso
                       </button>{' '}
@@ -1686,8 +1686,8 @@ function AddItemPanel({
                             className={cn(
                               'flex flex-col items-start justify-between rounded-lg border bg-white p-3 text-left transition',
                               isSelected
-                                ? 'border-blue-600 ring-2 ring-blue-100'
-                                : 'border-slate-200 hover:border-blue-300',
+                                ? 'border-brand-600 ring-2 ring-brand-100'
+                                : 'border-slate-200 hover:border-brand-300',
                             )}
                           >
                             <div className="w-full">
@@ -1699,7 +1699,7 @@ function AddItemPanel({
                                 {item.name}
                               </p>
                             </div>
-                            <p className="mt-1.5 text-xs font-bold text-blue-700">
+                            <p className="mt-1.5 text-xs font-bold text-brand-700">
                               {displayPrice(item)}
                             </p>
                           </button>
@@ -1824,10 +1824,10 @@ function AddItemPanel({
 
               {/* Detalhes do modelo escolhido para lançar no orçamento */}
               {product ? (
-                <div className="rounded-xl border border-blue-200 bg-white p-4 shadow-sm">
+                <div className="rounded-xl border border-brand-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                     <div>
-                      <p className="text-xs font-semibold text-blue-700">
+                      <p className="text-xs font-semibold text-brand-700">
                         Modelo selecionado
                       </p>
                       <p className="text-sm font-bold text-slate-900">

@@ -62,7 +62,7 @@ function AppRoutes() {
 function LoadingScreen() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-100">
-      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
         <Calculator className="h-5 w-5" />
       </span>
       <p className="flex items-center gap-2 text-sm text-slate-500">

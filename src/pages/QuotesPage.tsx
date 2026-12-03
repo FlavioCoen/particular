@@ -176,7 +176,7 @@ export default function QuotesPage() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-xs uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-brand-200 bg-brand-100 text-xs uppercase tracking-wide text-brand-700">
                   <th className="px-5 py-3 font-medium">Número</th>
                   <th className="px-5 py-3 font-medium">Cliente</th>
                   <th className="px-5 py-3 font-medium">Tipo</th>
@@ -186,7 +186,7 @@ export default function QuotesPage() {
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-brand-100/80">
                 {filtered.map((quote) => {
                   const totals = quoteTotals(quote, taxPct)
                   const meta = STATUS_META[quote.status]
@@ -197,7 +197,7 @@ export default function QuotesPage() {
                     <tr
                       key={quote.id}
                       onClick={() => navigate(`/orcamentos/${quote.id}`)}
-                      className="cursor-pointer transition hover:bg-slate-50"
+                      className="cursor-pointer transition odd:bg-white even:bg-brand-50/50 hover:bg-brand-100/60"
                     >
                       <td className="px-5 py-3 align-top">
                         <p className="font-medium text-slate-900">
@@ -250,7 +250,7 @@ export default function QuotesPage() {
             </table>
           </div>
 
-            <div className="divide-y divide-slate-100 md:hidden">
+            <div className="divide-y divide-brand-100/80 md:hidden">
               {filtered.map((quote) => {
                 const totals = quoteTotals(quote, taxPct)
                 const meta = STATUS_META[quote.status]
@@ -267,7 +267,7 @@ export default function QuotesPage() {
                   <Link
                     key={quote.id}
                     to={`/orcamentos/${quote.id}`}
-                    className="block px-4 py-3.5 transition active:bg-slate-50"
+                    className="block px-4 py-3.5 transition active:bg-brand-50"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">

@@ -45,7 +45,7 @@ import {
 
 const kindBadge: Record<ProductKind, string> = {
   unit: 'bg-slate-100 text-slate-600 ring-slate-200',
-  area: 'bg-blue-50 text-blue-700 ring-blue-200',
+  area: 'bg-brand-100 text-brand-700 ring-brand-200',
   service: 'bg-violet-50 text-violet-700 ring-violet-200',
 }
 
@@ -268,7 +268,7 @@ export default function ProductsPage() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[740px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50/70 text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="border-b border-brand-200 bg-brand-100 text-xs uppercase tracking-wide text-brand-700">
                     <th className="px-5 py-3 font-medium">Modelo / Produto</th>
                     <th className="px-5 py-3 font-medium">Categoria · Marca</th>
                     <th className="px-5 py-3 font-medium">Tipo</th>
@@ -280,7 +280,7 @@ export default function ProductsPage() {
                     <th className="px-5 py-3" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-brand-100/80">
                   {filtered.map((product) => {
                     const cost = productCostPerBasis(product)
                     const variantCount = productHasVariants(product)
@@ -294,14 +294,17 @@ export default function ProductsPage() {
                       price > 0 && cost > 0 ? marginFromPrice(price, cost, 0) : 0
                     const parsed = splitCategoryPath(product.category)
                     return (
-                      <tr key={product.id} className="hover:bg-slate-50">
+                      <tr
+                        key={product.id}
+                        className="odd:bg-white even:bg-brand-50/50 hover:bg-brand-100/60"
+                      >
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-3">
                             <span
                               className={cn(
                                 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
                                 product.kind === 'area'
-                                  ? 'bg-blue-50 text-blue-600'
+                                  ? 'bg-brand-100 text-brand-700'
                                   : product.kind === 'service'
                                     ? 'bg-violet-50 text-violet-600'
                                     : 'bg-slate-100 text-slate-500',
@@ -401,7 +404,7 @@ export default function ProductsPage() {
               </table>
             </div>
 
-            <div className="divide-y divide-slate-100 md:hidden">
+            <div className="divide-y divide-brand-100/80 md:hidden">
               {filtered.map((product) => {
                 const cost = productCostPerBasis(product)
                 const variantCount = productHasVariants(product)
@@ -419,7 +422,7 @@ export default function ProductsPage() {
                         className={cn(
                           'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
                           product.kind === 'area'
-                            ? 'bg-blue-50 text-blue-600'
+                            ? 'bg-brand-100 text-brand-700'
                             : product.kind === 'service'
                               ? 'bg-violet-50 text-violet-600'
                               : 'bg-slate-100 text-slate-500',

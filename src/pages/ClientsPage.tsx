@@ -221,7 +221,7 @@ export default function ClientsPage() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-xs uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-brand-200 bg-brand-100 text-xs uppercase tracking-wide text-brand-700">
                   <th className="px-5 py-3 font-medium">Cliente</th>
                   <th className="px-5 py-3 font-medium">Telefone</th>
                   <th className="px-5 py-3 text-center font-medium">
@@ -234,7 +234,7 @@ export default function ClientsPage() {
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-brand-100/80">
                 {filtered.map((client) => {
                   const info = stats.get(client.id) ?? {
                     count: 0,
@@ -242,7 +242,10 @@ export default function ClientsPage() {
                     last: null,
                   }
                   return (
-                    <tr key={client.id} className="hover:bg-slate-50">
+                    <tr
+                      key={client.id}
+                      className="odd:bg-white even:bg-brand-50/50 hover:bg-brand-100/60"
+                    >
                       <td className="px-5 py-3">
                         <p className="font-medium text-slate-900">
                           {client.name}
@@ -275,7 +278,7 @@ export default function ClientsPage() {
                         <div className="flex justify-end gap-1">
                           <Link
                             to={`/orcamentos?busca=${encodeURIComponent(client.name)}`}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-brand-600 hover:bg-brand-50"
                           >
                             <FileText className="h-3.5 w-3.5" />
                             Orçamentos
@@ -306,7 +309,7 @@ export default function ClientsPage() {
             </table>
           </div>
 
-            <div className="divide-y divide-slate-100 md:hidden">
+            <div className="divide-y divide-brand-100/80 md:hidden">
               {filtered.map((client) => {
                 const info = stats.get(client.id) ?? {
                   count: 0,
@@ -347,7 +350,7 @@ export default function ClientsPage() {
                       <div className="flex shrink-0 gap-1">
                         <Link
                           to={`/orcamentos?busca=${encodeURIComponent(client.name)}`}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 sm:h-8"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-brand-600 hover:bg-brand-50 sm:h-8"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           Orçamentos

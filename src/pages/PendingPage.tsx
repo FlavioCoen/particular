@@ -55,7 +55,7 @@ export default function PendingPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-100 px-4 py-10">
       <div className="mb-6 flex items-center gap-2.5">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
           <Calculator className="h-5 w-5" />
         </span>
         <div className="leading-tight">

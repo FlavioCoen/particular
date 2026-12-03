@@ -56,7 +56,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           <span
             className={
               tone === 'primary'
-                ? 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600'
+                ? 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600'
                 : 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600'
             }
           >

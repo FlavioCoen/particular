@@ -11,8 +11,8 @@ export const STATUS_META: Record<
   },
   sent: {
     label: 'Enviado',
-    badge: 'bg-blue-50 text-blue-700 ring-blue-200',
-    dot: 'bg-blue-500',
+    badge: 'bg-brand-50 text-brand-700 ring-brand-200',
+    dot: 'bg-brand-500',
   },
   approved: {
     label: 'Aprovado',

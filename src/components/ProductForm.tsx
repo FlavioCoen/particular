@@ -658,7 +658,7 @@ export function ProductForm({
                 className={cn(
                   'rounded-md px-2 py-2 text-xs font-semibold transition',
                   form.kind === option.value
-                    ? 'bg-white text-blue-700 shadow-sm'
+                    ? 'bg-white text-brand-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900',
                 )}
               >
@@ -798,7 +798,7 @@ export function ProductForm({
               <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                   checked={form.useRoll}
                   onChange={(event) =>
                     patch({ useRoll: event.target.checked })
@@ -965,12 +965,12 @@ export function ProductForm({
         </div>
 
         {baseCost > 0 && salePrice > 0 ? (
-          <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-blue-700">
+          <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-brand-700">
               <Calculator className="h-3.5 w-3.5" />
               Margem estimada
             </div>
-            <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-blue-900 sm:grid-cols-3">
+            <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs text-brand-900 sm:grid-cols-3">
               <div className="flex justify-between gap-2">
                 <dt>Custo:</dt>
                 <dd className="font-semibold">
@@ -1130,7 +1130,7 @@ export function ProductForm({
                       <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
                         <input
                           type="checkbox"
-                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                           checked={showCosts}
                           onChange={(event) => setShowCosts(event.target.checked)}
                         />
@@ -1234,7 +1234,7 @@ export function ProductForm({
         <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
             checked={form.active}
             onChange={(event) => patch({ active: event.target.checked })}
           />

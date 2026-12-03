@@ -319,7 +319,7 @@ export function CategoryManager({
               return (
                 <div key={root.id} className="py-1.5">
                   <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
-                    <Folder className="h-4 w-4 shrink-0 text-blue-600" />
+                    <Folder className="h-4 w-4 shrink-0 text-brand-600" />
                     {editingId === root.id ? (
                       <>
                         <Input

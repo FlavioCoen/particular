@@ -422,7 +422,7 @@ function QuoteDetail({
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[560px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] uppercase tracking-wide text-slate-500">
+                  <tr className="border-b border-brand-200 bg-brand-100 text-[11px] uppercase tracking-wide text-brand-700">
                     <th className="px-5 py-2.5 font-medium">Descrição</th>
                     <th className="px-5 py-2.5 font-medium">Detalhes</th>
                     <th className="px-5 py-2.5 text-right font-medium">
@@ -433,9 +433,12 @@ function QuoteDetail({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-brand-100/80">
                   {quote.items.map((item) => (
-                    <tr key={item.id}>
+                    <tr
+                      key={item.id}
+                      className="odd:bg-white even:bg-brand-50/50"
+                    >
                       <td className="px-5 py-3">
                         <p className="font-medium text-slate-900">
                           {item.description}
@@ -480,7 +483,7 @@ function QuoteDetail({
               </table>
             </div>
 
-            <div className="divide-y divide-slate-100 md:hidden">
+            <div className="divide-y divide-brand-100/80 md:hidden">
               {quote.items.map((item) => (
                 <div key={item.id} className="px-4 py-3">
                   <p className="text-sm font-medium text-slate-900">
@@ -628,7 +631,7 @@ function QuoteDetail({
             </div>
           </Card>
 
-          <Card className="border-slate-200 bg-slate-50">
+          <Card className="border-brand-200/70 bg-brand-50/60">
             <CardHeader title="Análise interna" description="Não vai no PDF." />
             <div className="space-y-2 p-5">
               <Row label="Custo dos itens" value={brl(totals.cost)} />

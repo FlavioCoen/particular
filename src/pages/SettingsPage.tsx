@@ -541,7 +541,7 @@ export default function SettingsPage() {
                   }
                 />
               </Field>
-              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800 sm:col-span-2">
+              <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-3 text-xs text-brand-800 sm:col-span-2">
                 <p className="font-medium">Como o preço do produto funciona</p>
                 <p className="mt-1">
                   No cadastro do item você informa o <strong>custo</strong> e o{' '}
@@ -588,7 +588,7 @@ export default function SettingsPage() {
                   </Field>
                 ))}
               </div>
-              <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-[11px] text-blue-800">
+              <p className="mt-3 rounded-lg border border-brand-100 bg-brand-50/60 px-3 py-2 text-[11px] text-brand-800">
                 No orçamento, ao escolher cartão e as parcelas, o total é
                 recalculado automaticamente. O checkbox{' '}
                 <strong>Repassar juros do cartão ao cliente</strong> liga ou

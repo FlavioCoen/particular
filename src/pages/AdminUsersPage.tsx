@@ -192,7 +192,7 @@ export default function AdminUsersPage() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-xs uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-brand-200 bg-brand-100 text-xs uppercase tracking-wide text-brand-700">
                   <th className="px-5 py-3 font-medium">Usuário</th>
                   <th className="px-5 py-3 font-medium">Status</th>
                   <th className="px-5 py-3 font-medium">Papel</th>
@@ -200,7 +200,7 @@ export default function AdminUsersPage() {
                   <th className="px-5 py-3 text-right font-medium">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-brand-100/80">
                 {profiles.map((profile) => {
                   const meta = STATUS_META[profile.status]
                   const isSelf = profile.id === user?.id
@@ -209,7 +209,10 @@ export default function AdminUsersPage() {
                   const isBusy = busyId === profile.id
                   const waLink = approvalLink(profile)
                   return (
-                    <tr key={profile.id} className="align-top">
+                    <tr
+                      key={profile.id}
+                      className="align-top odd:bg-white even:bg-brand-50/50 hover:bg-brand-100/60"
+                    >
                       <td className="px-5 py-4">
                         <p className="font-medium text-slate-900">
                           {profile.name?.trim() || profile.email || 'Sem nome'}
@@ -236,7 +239,7 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="px-5 py-4">
                         {isOwner ? (
-                          <Badge className="bg-blue-50 text-blue-700 ring-blue-200">
+                          <Badge className="bg-brand-50 text-brand-700 ring-brand-200">
                             <ShieldCheck className="h-3.5 w-3.5" />
                             Admin
                           </Badge>
@@ -295,7 +298,7 @@ export default function AdminUsersPage() {
             </table>
           </div>
 
-            <div className="divide-y divide-slate-100 md:hidden">
+            <div className="divide-y divide-brand-100/80 md:hidden">
               {profiles.map((profile) => {
                 const meta = STATUS_META[profile.status]
                 const isSelf = profile.id === user?.id
@@ -332,7 +335,7 @@ export default function AdminUsersPage() {
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs text-slate-500">
                         {isOwner ? (
-                          <Badge className="bg-blue-50 text-blue-700 ring-blue-200">
+                          <Badge className="bg-brand-50 text-brand-700 ring-brand-200">
                             <ShieldCheck className="h-3.5 w-3.5" />
                             Admin
                           </Badge>

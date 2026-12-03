@@ -98,17 +98,17 @@ export default function Dashboard() {
       />
 
       {needsSetup ? (
-        <Card className="border-blue-200 bg-blue-50/70 p-4">
+        <Card className="border-brand-200 bg-brand-50/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-600">
                 <SettingsIcon className="h-4 w-4" />
               </span>
               <div>
-                <p className="text-sm font-semibold text-blue-900">
+                <p className="text-sm font-semibold text-brand-900">
                   Primeiro, prepare a casa
                 </p>
-                <p className="mt-0.5 text-xs text-blue-700">
+                <p className="mt-0.5 text-xs text-brand-700">
                   Cadastre os dados da empresa e os produtos/serviços que você
                   vende para os cálculos saírem certos.
                 </p>
@@ -167,7 +167,7 @@ export default function Dashboard() {
             action={
               <Link
                 to="/orcamentos"
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:text-brand-800"
               >
                 Ver todos <ArrowRight className="h-3.5 w-3.5" />
               </Link>
@@ -188,7 +188,7 @@ export default function Dashboard() {
               }
             />
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-brand-100/80">
               {recent.map((quote) => {
                 const total = quoteTotals(quote, taxPct).total
                 const status = STATUS_META[quote.status]
@@ -196,7 +196,7 @@ export default function Dashboard() {
                   <li key={quote.id}>
                     <Link
                       to={`/orcamentos/${quote.id}`}
-                      className="flex items-center gap-3 px-5 py-3 transition hover:bg-slate-50"
+                      className="flex items-center gap-3 px-5 py-3 transition hover:bg-brand-50"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -290,7 +290,7 @@ function QuickLink({
   return (
     <Link
       to={to}
-      className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 transition hover:border-blue-200 hover:bg-blue-50/50"
+      className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 transition hover:border-brand-200 hover:bg-brand-50/50"
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
         {icon}
