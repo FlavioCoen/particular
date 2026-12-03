@@ -11,6 +11,7 @@ import { DEFAULT_DEFAULTS } from '../db/db'
 import { useDataQuery } from '../data/hooks'
 import { deleteProduct, getSettings, listProducts } from '../data/repo'
 import type { Product, ProductKind } from '../db/types'
+import { useConfirm } from '../lib/confirm'
 import { brl, decimal, fold } from '../lib/format'
 import {
   kindLabel,
@@ -49,6 +50,7 @@ const kindBadge: Record<ProductKind, string> = {
 }
 
 export default function ProductsPage() {
+  const confirm = useConfirm()
   const settings = useDataQuery(getSettings, [])
   const products = useDataQuery(listProducts, [])
   const [search, setSearch] = useState('')
@@ -123,9 +125,10 @@ export default function ProductsPage() {
   }
 
   async function handleDelete(product: Product) {
-    const confirmed = window.confirm(
-      `Excluir "${product.name}" do catálogo?\n\nOs orçamentos já criados não serão alterados.`,
-    )
+    const confirmed = await confirm({
+      title: 'Excluir produto',
+      message: `Excluir "${product.name}" do catálogo?\n\nOs orçamentos já criados não serão alterados.`,
+    })
     if (!confirmed) return
     await deleteProduct(product.id)
   }

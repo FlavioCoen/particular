@@ -1,6 +1,7 @@
 import { HashRouter, Link, Route, Routes } from 'react-router-dom'
 import { Calculator, FileQuestion, Loader2 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { ConfirmProvider } from './components/ConfirmProvider'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
 import QuotesPage from './pages/QuotesPage'
@@ -91,9 +92,11 @@ function Gate() {
 export default function App() {
   return (
     <HashRouter>
-      <AuthProvider>
-        <Gate />
-      </AuthProvider>
+      <ConfirmProvider>
+        <AuthProvider>
+          <Gate />
+        </AuthProvider>
+      </ConfirmProvider>
     </HashRouter>
   )
 }

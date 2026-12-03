@@ -19,6 +19,7 @@ import {
   saveClient,
 } from '../data/repo'
 import type { Client, Quote } from '../db/types'
+import { useConfirm } from '../lib/confirm'
 import {
   brl,
   dateBR,
@@ -58,6 +59,7 @@ const emptyDraft: ClientDraft = {
 }
 
 export default function ClientsPage() {
+  const confirm = useConfirm()
   const clients = useDataQuery(listClients, [])
   const quotes = useDataQuery(listQuotes, [])
   const settings = useDataQuery(getSettings, [])
@@ -158,9 +160,10 @@ export default function ClientsPage() {
   }
 
   async function handleDelete(client: Client) {
-    const confirmed = window.confirm(
-      `Excluir o cliente "${client.name}"?\n\nOs orçamentos dele continuam salvos com os dados do momento.`,
-    )
+    const confirmed = await confirm({
+      title: 'Excluir cliente',
+      message: `Excluir o cliente "${client.name}"?\n\nOs orçamentos dele continuam salvos com os dados do momento.`,
+    })
     if (!confirmed) return
     await deleteClient(client.id)
   }

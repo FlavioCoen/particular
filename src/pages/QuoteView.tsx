@@ -38,6 +38,7 @@ import {
   validityDate,
 } from '../lib/format'
 import { PAYMENT_META, STATUS_META, TYPE_META } from '../lib/labels'
+import { useConfirm } from '../lib/confirm'
 import {
   quoteItemDetails,
   quoteTotals,
@@ -106,6 +107,7 @@ function QuoteDetail({
   settings: Settings
   onNavigate: (path: string) => void
 }) {
+  const confirm = useConfirm()
   const taxPct = settings.defaults.taxPct
   const companyName = settings.company.name
   const companyLogo = settings.company.logo
@@ -160,9 +162,10 @@ function QuoteDetail({
   }
 
   async function handleDelete() {
-    const confirmed = window.confirm(
-      `Excluir o orçamento ${quote.number}?\n\nEssa ação não pode ser desfeita.`,
-    )
+    const confirmed = await confirm({
+      title: 'Excluir orçamento',
+      message: `Excluir o orçamento ${quote.number}?\n\nEssa ação não pode ser desfeita.`,
+    })
     if (!confirmed) return
     await deleteQuote(quote.id)
     onNavigate('/orcamentos')

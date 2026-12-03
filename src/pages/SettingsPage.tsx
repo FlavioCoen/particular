@@ -30,6 +30,7 @@ import {
   downloadBackup,
   importBackup,
 } from '../lib/backup'
+import { useConfirm } from '../lib/confirm'
 import {
   APP_VERSION,
   checkAppVersion,
@@ -122,6 +123,7 @@ async function resizeLogo(file: File, maxSize = 400): Promise<string> {
 }
 
 export default function SettingsPage() {
+  const confirm = useConfirm()
   const settings = useDataQuery(getSettings, [])
   const productCount = useDataQuery(countProducts, [])
   const quoteCount = useDataQuery(countQuotes, [])
@@ -278,11 +280,13 @@ export default function SettingsPage() {
 
   async function handleImport(file: File | undefined) {
     if (!file) return
-    const confirmed = window.confirm(
-      `Importar este backup?\n\nTodos os dados atuais ${
+    const confirmed = await confirm({
+      title: 'Importar backup',
+      confirmLabel: 'Importar',
+      message: `Importar este backup?\n\nTodos os dados atuais ${
         dataMode === 'cloud' ? 'da sua conta' : 'deste navegador'
       } serão substituídos.`,
-    )
+    })
     if (!confirmed) return
     setImporting(true)
     setError('')
@@ -299,15 +303,22 @@ export default function SettingsPage() {
   }
 
   async function handleClear() {
-    const first = window.confirm(
-      dataMode === 'cloud'
-        ? 'Apagar todos os dados da sua conta?\n\nProdutos, clientes, veículos, orçamentos e configurações serão excluídos.'
-        : 'Apagar todos os dados deste navegador?\n\nProdutos, clientes, veículos e orçamentos serão excluídos.',
-    )
+    const first = await confirm({
+      title: 'Apagar todos os dados',
+      confirmLabel: 'Continuar',
+      tone: 'primary',
+      message:
+        dataMode === 'cloud'
+          ? 'Apagar todos os dados da sua conta?\n\nProdutos, clientes, veículos, orçamentos e configurações serão excluídos.'
+          : 'Apagar todos os dados deste navegador?\n\nProdutos, clientes, veículos e orçamentos serão excluídos.',
+    })
     if (!first) return
-    const second = window.confirm(
-      'Tem certeza? Esta ação não pode ser desfeita. Exporte um backup antes se precisar.',
-    )
+    const second = await confirm({
+      title: 'Confirmar exclusão',
+      confirmLabel: 'Apagar tudo',
+      message:
+        'Tem certeza? Esta ação não pode ser desfeita. Exporte um backup antes se precisar.',
+    })
     if (!second) return
     await clearAllData()
     window.location.reload()

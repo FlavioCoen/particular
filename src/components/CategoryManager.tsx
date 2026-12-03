@@ -5,6 +5,7 @@ import { nowIso } from '../lib/format'
 import { saveProduct, saveSettings } from '../data/repo'
 import type { Product, ProductCategory, Settings } from '../db/types'
 import { categoryPathLabel } from '../lib/categories'
+import { useConfirm } from '../lib/confirm'
 import { Button, Input, Modal } from './ui'
 
 interface CategoryManagerProps {
@@ -22,6 +23,7 @@ export function CategoryManager({
   settings,
   onClose,
 }: CategoryManagerProps) {
+  const confirm = useConfirm()
   const [items, setItems] = useState<ProductCategory[]>(categories)
   const [productList, setProductList] = useState<Product[]>(products)
   const [addingTo, setAddingTo] = useState<string | 'root' | null>(null)
@@ -173,9 +175,10 @@ export function CategoryManager({
       return
     }
     const path = categoryPathLabel(items, node.id)
-    const confirmed = window.confirm(
-      `Excluir "${path}"?\n\nOs produtos ligados a ela continuam salvos (sem essa marca/categoria).`,
-    )
+    const confirmed = await confirm({
+      title: node.parentId ? 'Excluir marca' : 'Excluir categoria',
+      message: `Excluir "${path}"?\n\nOs produtos ligados a ela continuam salvos (sem essa marca/categoria).`,
+    })
     if (!confirmed) return
 
     const next = items.filter((category) => category.id !== node.id)

@@ -19,6 +19,7 @@ import {
   StatCard,
 } from '../components/ui'
 import { supabase } from '../lib/supabase'
+import { useConfirm } from '../lib/confirm'
 import { formatPhone, dateBR } from '../lib/format'
 import { whatsappLink } from '../lib/whatsapp'
 
@@ -67,6 +68,7 @@ function WhatsAppButton({ href }: { href: string }) {
 }
 
 export default function AdminUsersPage() {
+  const confirm = useConfirm()
   const { user } = useAuth()
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [loading, setLoading] = useState(true)
@@ -105,9 +107,11 @@ export default function AdminUsersPage() {
   async function updateStatus(profile: Profile, status: ProfileStatus) {
     if (!supabase) return
     if (status === 'blocked') {
-      const confirmed = window.confirm(
-        `Bloquear o acesso de ${profile.email ?? profile.name ?? 'este usuário'}?\n\nA pessoa perde o acesso imediatamente.`,
-      )
+      const confirmed = await confirm({
+        title: 'Bloquear acesso',
+        confirmLabel: 'Bloquear',
+        message: `Bloquear o acesso de ${profile.email ?? profile.name ?? 'este usuário'}?\n\nA pessoa perde o acesso imediatamente.`,
+      })
       if (!confirmed) return
     }
     setBusyId(profile.id)
