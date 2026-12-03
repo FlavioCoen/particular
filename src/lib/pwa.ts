@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export const APP_VERSION = '2026.12.03.1'
+export const APP_VERSION = '2026.12.03.2'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>

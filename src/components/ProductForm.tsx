@@ -21,6 +21,7 @@ import type {
 } from '../db/types'
 import { brl, decimal, nowIso, safeNumber } from '../lib/format'
 import {
+  marginFromPrice,
   productSalePrice,
   rollCostPerCm2,
   round,
@@ -66,10 +67,14 @@ interface ProductFormState {
   active: boolean
   cost: string
   priceOverride: string
-  useRoll: boolean
-  rollWidthM: string
-  rollLengthM: string
-  rollCost: string
+  /** Peça pronta: largura e altura em cm. */
+  pieceWidthCm: string
+  pieceHeightCm: string
+  /** Largura do material (rolo) em cm. */
+  materialWidthCm: string
+  /** Custo e preço de venda do metro linear. */
+  costPerMeter: string
+  pricePerMeter: string
   wastePct: string
   optionGroups: GroupDraft[]
   /** Combinação (variantKey) -> preço digitado. */
@@ -115,10 +120,11 @@ function initialState(product: Product | null): ProductFormState {
       active: true,
       cost: '',
       priceOverride: '',
-      useRoll: false,
-      rollWidthM: '',
-      rollLengthM: '',
-      rollCost: '',
+      pieceWidthCm: '',
+      pieceHeightCm: '',
+      materialWidthCm: '150',
+      costPerMeter: '',
+      pricePerMeter: '',
       wastePct: '10',
       optionGroups: [],
       variantPrices: {},
@@ -130,6 +136,21 @@ function initialState(product: Product | null): ProductFormState {
   const suggestedPrice =
     product.priceOverride === null ? productSalePrice(product, 0) : 0
   const parsedCategory = splitCategoryPath(product.category)
+  const roll = product.roll
+  const isArea = product.kind === 'area'
+  const materialWidthCm = roll?.widthCm ? String(roll.widthCm) : '150'
+  const costPerMeter = roll
+    ? roll.lengthCm > 0
+      ? String(round(roll.cost / (roll.lengthCm / 100), 2))
+      : ''
+    : ''
+  const pricePerMeter = roll
+    ? roll.pricePerMeter != null
+      ? String(roll.pricePerMeter)
+      : product.priceOverride != null
+        ? String(round(product.priceOverride * roll.widthCm * 100, 2))
+        : ''
+    : ''
   return {
     name: product.name,
     category: parsedCategory.root,
@@ -137,18 +158,20 @@ function initialState(product: Product | null): ProductFormState {
     kind: product.kind,
     basis: product.basis,
     active: product.active,
-    cost: product.kind === 'area' && product.roll ? '' : String(product.cost),
-    priceOverride:
-      product.priceOverride !== null
+    cost: isArea ? '' : String(product.cost),
+    priceOverride: isArea
+      ? ''
+      : product.priceOverride !== null
         ? String(product.priceOverride)
         : suggestedPrice > 0
-          ? String(round(suggestedPrice, product.kind === 'area' ? 4 : 2))
+          ? String(round(suggestedPrice, 2))
           : '',
-    useRoll: product.kind === 'area' && Boolean(product.roll),
-    rollWidthM: product.roll ? String(product.roll.widthCm / 100) : '',
-    rollLengthM: product.roll ? String(product.roll.lengthCm / 100) : '',
-    rollCost: product.roll ? String(product.roll.cost) : '',
-    wastePct: product.roll ? String(product.roll.wastePct) : '10',
+    pieceWidthCm: roll?.pieceWidthCm ? String(roll.pieceWidthCm) : '',
+    pieceHeightCm: roll?.pieceHeightCm ? String(roll.pieceHeightCm) : '',
+    materialWidthCm,
+    costPerMeter,
+    pricePerMeter,
+    wastePct: roll ? String(roll.wastePct) : '10',
     optionGroups: groupsFromProduct(product),
     variantPrices: variantMaps.prices,
     variantCosts: variantMaps.costs,
@@ -160,7 +183,7 @@ const NEW_OPTION = '__new__'
 
 const kindOptions: Array<{ value: ProductKind; label: string }> = [
   { value: 'unit', label: 'Produto' },
-  { value: 'area', label: 'Película (cm²)' },
+  { value: 'area', label: 'Por área (cm²)' },
   { value: 'service', label: 'Serviço' },
 ]
 
@@ -284,26 +307,41 @@ export function ProductForm({
     })
   }
 
-  const rollCost = useMemo(() => {
-    if (!form.useRoll) return 0
-    return rollCostPerCm2({
-      widthCm: safeNumber(form.rollWidthM) * 100,
-      lengthCm: safeNumber(form.rollLengthM) * 100,
-      cost: safeNumber(form.rollCost),
-      wastePct: safeNumber(form.wastePct),
-    })
-  }, [form.useRoll, form.rollWidthM, form.rollLengthM, form.rollCost, form.wastePct])
+  const areaMeterArea = useMemo(() => {
+    const materialWidth = safeNumber(form.materialWidthCm)
+    return materialWidth > 0 ? materialWidth * 100 : 0
+  }, [form.materialWidthCm])
+
+  const areaCostPerCm2 = useMemo(() => {
+    const usable = areaMeterArea * (1 - safeNumber(form.wastePct) / 100)
+    const costPerMeter = safeNumber(form.costPerMeter)
+    if (usable <= 0 || costPerMeter <= 0) return 0
+    return costPerMeter / usable
+  }, [areaMeterArea, form.wastePct, form.costPerMeter])
+
+  const areaPricePerCm2 = useMemo(() => {
+    const pricePerMeter = safeNumber(form.pricePerMeter)
+    if (areaMeterArea <= 0 || pricePerMeter <= 0) return 0
+    return pricePerMeter / areaMeterArea
+  }, [areaMeterArea, form.pricePerMeter])
+
+  const areaPieceArea = useMemo(() => {
+    const width = safeNumber(form.pieceWidthCm)
+    const height = safeNumber(form.pieceHeightCm)
+    return width > 0 && height > 0 ? width * height : 0
+  }, [form.pieceWidthCm, form.pieceHeightCm])
+
+  const areaPiecePrice = areaPieceArea * areaPricePerCm2
+  const areaPieceCost = areaPieceArea * areaCostPerCm2
 
   const baseCost =
-    form.kind === 'area' && form.useRoll
-      ? rollCost
-      : safeNumber(form.cost)
-
-  const salePrice = safeNumber(form.priceOverride)
+    form.kind === 'area' ? areaCostPerCm2 : safeNumber(form.cost)
+  const salePrice =
+    form.kind === 'area' ? areaPricePerCm2 : safeNumber(form.priceOverride)
   const profitValue = salePrice - baseCost
   const profitPct = salePrice > 0 ? (profitValue / salePrice) * 100 : 0
 
-  const priceDecimals = form.kind === 'area' ? 4 : 2
+  const priceDecimals = form.kind === 'area' ? 6 : 2
   const basePriceText =
     salePrice > 0 ? String(round(salePrice, priceDecimals)) : ''
   const variantPriceLabel =
@@ -314,7 +352,7 @@ export function ProductForm({
           ? 'Valor da hora (R$)'
           : 'Valor do serviço (R$)'
         : 'Preço (R$)'
-  const variantPriceStep = form.kind === 'area' ? '0.0001' : '0.01'
+  const variantPriceStep = form.kind === 'area' ? '0.000001' : '0.01'
   const variantCostPlaceholder =
     baseCost > 0 ? decimal(baseCost, priceDecimals) : '0,00'
   const comboGroups: ProductOptionGroup[] = form.optionGroups.map((group) => ({
@@ -509,13 +547,24 @@ export function ProductForm({
       }
     }
 
-    if (form.kind === 'area' && form.useRoll) {
+    if (form.kind === 'area') {
       if (
-        safeNumber(form.rollWidthM) <= 0 ||
-        safeNumber(form.rollLengthM) <= 0 ||
-        safeNumber(form.rollCost) <= 0
+        safeNumber(form.pieceWidthCm) <= 0 ||
+        safeNumber(form.pieceHeightCm) <= 0
       ) {
-        setError('Preencha as medidas e o custo do rolo.')
+        setError('Informe a largura e a altura da peça.')
+        return
+      }
+      if (safeNumber(form.materialWidthCm) <= 0) {
+        setError('Informe a largura do material (cm).')
+        return
+      }
+      if (safeNumber(form.pricePerMeter) <= 0) {
+        setError('Informe o valor cobrado por metro.')
+        return
+      }
+      if (safeNumber(form.costPerMeter) < 0) {
+        setError('O custo do metro não pode ser negativo.')
         return
       }
       if (safeNumber(form.wastePct) < 0 || safeNumber(form.wastePct) >= 100) {
@@ -539,15 +588,25 @@ export function ProductForm({
       const kind = form.kind
       const basis: PriceBasis =
         kind === 'area' ? 'cm2' : kind === 'service' ? form.basis : 'unit'
+      const materialWidthCm = safeNumber(form.materialWidthCm)
       const roll =
-        kind === 'area' && form.useRoll
+        kind === 'area'
           ? {
-              widthCm: safeNumber(form.rollWidthM) * 100,
-              lengthCm: safeNumber(form.rollLengthM) * 100,
-              cost: safeNumber(form.rollCost),
+              widthCm: materialWidthCm,
+              lengthCm: 100,
+              cost: safeNumber(form.costPerMeter),
               wastePct: safeNumber(form.wastePct),
+              pieceWidthCm: safeNumber(form.pieceWidthCm),
+              pieceHeightCm: safeNumber(form.pieceHeightCm),
+              pricePerMeter: safeNumber(form.pricePerMeter),
             }
           : null
+      const finalCost = roll ? rollCostPerCm2(roll) : baseCost
+      const finalPrice = roll
+        ? safeNumber(form.pricePerMeter) / (materialWidthCm * 100)
+        : salePrice
+      const taxForMargin =
+        product?.taxPct ?? settings?.defaults.taxPct ?? 0
 
       const rootName = form.category.trim()
       const brandName = form.brand.trim()
@@ -562,10 +621,12 @@ export function ProductForm({
         basis,
         category: finalCategory,
         active: form.active,
-        cost: kind === 'area' && roll ? rollCostPerCm2(roll) : baseCost,
-        marginPct: Math.round(profitPct * 10) / 10,
+        cost: finalCost,
+        marginPct:
+          Math.round(marginFromPrice(finalPrice, finalCost, taxForMargin) * 10) /
+          10,
         taxPct: null,
-        priceOverride: salePrice > 0 ? salePrice : null,
+        priceOverride: finalPrice > 0 ? finalPrice : null,
         roll,
         optionGroups: normalizedGroups,
         variants,
@@ -785,149 +846,183 @@ export function ProductForm({
         </div>
 
         {form.kind === 'area' ? (
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-slate-800">
-                  Custo pelo rolo
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Calcula o custo por cm² já com a perda.
-                </p>
-              </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                  checked={form.useRoll}
-                  onChange={(event) =>
-                    patch({ useRoll: event.target.checked })
-                  }
-                />
-                Usar rolo
-              </label>
+          <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+            <div>
+              <p className="text-xs font-semibold text-slate-800">
+                Cobrança por metro e peça
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Informe as medidas da peça e os valores do metro. No orçamento
+                aparece apenas o nome do serviço.
+              </p>
             </div>
 
-            {form.useRoll ? (
-              <div className="mt-4 grid gap-3 sm:grid-cols-4">
-                <Field label="Largura (m)">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form.rollWidthM}
-                    onChange={(event) =>
-                      patch({ rollWidthM: event.target.value })
-                    }
-                    placeholder="1,52"
-                  />
-                </Field>
-                <Field label="Comprimento (m)">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form.rollLengthM}
-                    onChange={(event) =>
-                      patch({ rollLengthM: event.target.value })
-                    }
-                    placeholder="30"
-                  />
-                </Field>
-                <Field label="Custo do rolo (R$)">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form.rollCost}
-                    onChange={(event) =>
-                      patch({ rollCost: event.target.value })
-                    }
-                    placeholder="900,00"
-                  />
-                </Field>
-                <Field label="Perda (%)">
-                  <Input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="99"
-                    value={form.wastePct}
-                    onChange={(event) =>
-                      patch({ wastePct: event.target.value })
-                    }
-                  />
-                </Field>
-              </div>
-            ) : (
-              <div className="mt-4">
-                <Field
-                  label="Custo por cm² (R$)"
-                  hint="Opcional — use se quiser acompanhar margem."
-                >
-                  <Input
-                    type="number"
-                    step="0.0001"
-                    min="0"
-                    value={form.cost}
-                    onChange={(event) => patch({ cost: event.target.value })}
-                    placeholder="0,0022"
-                  />
-                </Field>
-              </div>
-            )}
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label="Largura da peça (cm)" required>
+                <Input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={form.pieceWidthCm}
+                  onChange={(event) =>
+                    patch({ pieceWidthCm: event.target.value })
+                  }
+                  placeholder="40"
+                />
+              </Field>
+              <Field label="Altura da peça (cm)" required>
+                <Input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={form.pieceHeightCm}
+                  onChange={(event) =>
+                    patch({ pieceHeightCm: event.target.value })
+                  }
+                  placeholder="30"
+                />
+              </Field>
+              <Field label="Largura do material (cm)" hint="Largura do rolo.">
+                <Input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={form.materialWidthCm}
+                  onChange={(event) =>
+                    patch({ materialWidthCm: event.target.value })
+                  }
+                  placeholder="150"
+                />
+              </Field>
+              <Field label="Perda (%)" hint="Margem de segurança do custo.">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="99"
+                  value={form.wastePct}
+                  onChange={(event) =>
+                    patch({ wastePct: event.target.value })
+                  }
+                />
+              </Field>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field
+                label="Custo do metro (R$)"
+                hint="Quanto você paga por 1 metro do material."
+              >
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={form.costPerMeter}
+                  onChange={(event) =>
+                    patch({ costPerMeter: event.target.value })
+                  }
+                  placeholder="0,00"
+                />
+              </Field>
+              <Field
+                label="Valor cobrado por metro (R$)"
+                required
+                hint="Quanto você cobra por 1 metro."
+              >
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={form.pricePerMeter}
+                  onChange={(event) =>
+                    patch({ pricePerMeter: event.target.value })
+                  }
+                  placeholder="0,00"
+                />
+              </Field>
+            </div>
+
+            <div className="grid gap-2 rounded-md border border-brand-100 bg-white p-3 text-xs text-slate-600 sm:grid-cols-3">
+              <p>
+                1 metro ={' '}
+                <strong className="text-slate-800">
+                  {areaMeterArea > 0
+                    ? `${areaMeterArea.toLocaleString('pt-BR')} cm²`
+                    : '—'}
+                </strong>
+              </p>
+              <p>
+                Peça ={' '}
+                <strong className="text-slate-800">
+                  {areaPieceArea > 0
+                    ? `${areaPieceArea.toLocaleString('pt-BR')} cm²`
+                    : '—'}
+                </strong>
+              </p>
+              <p>
+                Preço da peça ={' '}
+                <strong className="text-brand-800">
+                  {areaPiecePrice > 0 ? brl(areaPiecePrice) : '—'}
+                </strong>
+              </p>
+            </div>
           </div>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label={
-              form.kind === 'area'
-                ? 'Preço de venda por cm² (R$)'
-                : form.kind === 'service'
+        {form.kind === 'area' ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-slate-700">
+                Preço calculado por cm²
+              </p>
+              <div className="flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
+                {areaPricePerCm2 > 0
+                  ? `R$ ${decimal(areaPricePerCm2, 6)}`
+                  : '—'}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Calculado a partir do valor cobrado por metro.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-slate-700">
+                Custo calculado por cm²
+              </p>
+              <div className="flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
+                {areaCostPerCm2 > 0
+                  ? `R$ ${decimal(areaCostPerCm2, 6)}`
+                  : '—'}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Calculado a partir do custo do metro e da perda.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label={
+                form.kind === 'service'
                   ? form.basis === 'hour'
                     ? 'Valor da hora (R$)'
                     : 'Valor do serviço (R$)'
                   : 'Preço de venda (R$)'
-            }
-            required={form.optionGroups.length === 0}
-            hint="Valor cobrado no orçamento."
-          >
-            <Input
-              type="number"
-              step={form.kind === 'area' ? '0.0001' : '0.01'}
-              min="0"
-              value={form.priceOverride}
-              onChange={(event) =>
-                patch({ priceOverride: event.target.value })
               }
-              placeholder={form.kind === 'area' ? '0,0000' : '0,00'}
-            />
-          </Field>
+              required={form.optionGroups.length === 0}
+              hint="Valor cobrado no orçamento."
+            >
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.priceOverride}
+                onChange={(event) =>
+                  patch({ priceOverride: event.target.value })
+                }
+                placeholder="0,00"
+              />
+            </Field>
 
-          {form.kind === 'area' ? (
-            form.useRoll ? (
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium text-slate-700">
-                  Custo por cm²
-                </p>
-                <div className="flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
-                  {rollCost > 0 ? `R$ ${decimal(rollCost, 4)}` : '—'}
-                </div>
-              </div>
-            ) : (
-              <Field label="Custo por cm² (R$)" hint="Opcional">
-                <Input
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  value={form.cost}
-                  onChange={(event) => patch({ cost: event.target.value })}
-                  placeholder="0,0022"
-                />
-              </Field>
-            )
-          ) : (
             <Field
               label={
                 form.kind === 'unit'
@@ -947,22 +1042,22 @@ export function ProductForm({
                 placeholder="0,00"
               />
             </Field>
-          )}
 
-          {form.kind === 'service' ? (
-            <Field label="Cobrança">
-              <Select
-                value={form.basis}
-                onChange={(event) =>
-                  patch({ basis: event.target.value as PriceBasis })
-                }
-              >
-                <option value="hour">Por hora</option>
-                <option value="fixed">Valor fixo</option>
-              </Select>
-            </Field>
-          ) : null}
-        </div>
+            {form.kind === 'service' ? (
+              <Field label="Cobrança">
+                <Select
+                  value={form.basis}
+                  onChange={(event) =>
+                    patch({ basis: event.target.value as PriceBasis })
+                  }
+                >
+                  <option value="hour">Por hora</option>
+                  <option value="fixed">Valor fixo</option>
+                </Select>
+              </Field>
+            ) : null}
+          </div>
+        )}
 
         {baseCost > 0 && salePrice > 0 ? (
           <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-3">
@@ -974,20 +1069,28 @@ export function ProductForm({
               <div className="flex justify-between gap-2">
                 <dt>Custo:</dt>
                 <dd className="font-semibold">
-                  {form.kind === 'area'
-                    ? `R$ ${decimal(baseCost, 4)}`
-                    : brl(baseCost)}
+                  {form.kind === 'area' ? brl(areaPieceCost) : brl(baseCost)}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt>Lucro:</dt>
-                <dd className="font-semibold">{brl(profitValue)}</dd>
+                <dd className="font-semibold">
+                  {form.kind === 'area'
+                    ? brl(areaPiecePrice - areaPieceCost)
+                    : brl(profitValue)}
+                </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt>Margem:</dt>
                 <dd className="font-semibold">{decimal(profitPct, 1)}%</dd>
               </div>
             </dl>
+            {form.kind === 'area' && areaPieceArea > 0 ? (
+              <p className="mt-2 border-t border-brand-100 pt-2 text-[11px] text-brand-800">
+                Peça de {areaPieceArea.toLocaleString('pt-BR')} cm² · preço{' '}
+                {brl(areaPiecePrice)} · custo {brl(areaPieceCost)}
+              </p>
+            ) : null}
           </div>
         ) : null}
 

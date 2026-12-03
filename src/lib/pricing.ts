@@ -53,6 +53,22 @@ export function productCostPerBasis(product: Product): number {
   return product.cost
 }
 
+/** Área da peça pronta cadastrada no produto (altura × largura), em cm². */
+export function productPieceArea(product: Product): number {
+  if (product.kind !== 'area' || !product.roll) return 0
+  const width = product.roll.pieceWidthCm ?? 0
+  const height = product.roll.pieceHeightCm ?? 0
+  if (width <= 0 || height <= 0) return 0
+  return round(width * height, 2)
+}
+
+/** Preço de venda da peça pronta (área × preço por cm²). */
+export function productPiecePrice(product: Product, defaultTaxPct: number): number {
+  const area = productPieceArea(product)
+  if (area <= 0) return 0
+  return round(area * productSalePrice(product, defaultTaxPct))
+}
+
 /** Preço de venda por unidade, cm², hora ou serviço fixo. */
 export function productSalePrice(product: Product, defaultTaxPct: number): number {
   if (product.priceOverride !== null && product.priceOverride >= 0) {
@@ -154,9 +170,60 @@ export function quoteTotals(quote: QuoteTotalsInput, taxPct: number): QuoteTotal
   }
 }
 
+/**
+ * Distribui o acréscimo do cartão proporcionalmente entre os itens.
+ * O PDF mostra apenas os itens com os valores já acrescidos, sem linha de juros.
+ */
+export function distributeCardFee(
+  items: QuoteItem[],
+  cardFee: number,
+): QuoteItem[] {
+  const subtotal = round(items.reduce((sum, item) => sum + item.total, 0))
+  if (cardFee <= 0 || subtotal <= 0 || items.length === 0) return items
+
+  const factor = (subtotal + cardFee) / subtotal
+  const adjust = (item: QuoteItem, total: number): QuoteItem => {
+    const unitPrice =
+      item.qty > 0
+        ? round(
+            (total + item.discount) / item.qty,
+            item.kind === 'area' ? 6 : 2,
+          )
+        : item.unitPrice
+    return { ...item, unitPrice, total }
+  }
+
+  const adjusted = items.map((item) =>
+    adjust(item, round(item.total * factor)),
+  )
+
+  const adjustedSubtotal = round(
+    adjusted.reduce((sum, item) => sum + item.total, 0),
+  )
+  const diff = round(subtotal + cardFee - adjustedSubtotal)
+  if (diff !== 0) {
+    let target = 0
+    for (let index = 1; index < adjusted.length; index += 1) {
+      if (adjusted[index].total > adjusted[target].total) target = index
+    }
+    adjusted[target] = adjust(
+      adjusted[target],
+      round(adjusted[target].total + diff),
+    )
+  }
+
+  return adjusted
+}
+
+/** Item de área com peça cadastrada: mostra só o nome, sem medidas no PDF. */
+export function quoteItemIsPiece(item: QuoteItem): boolean {
+  return item.kind === 'area' && Boolean(item.widthCm && item.heightCm)
+}
+
 export function quoteItemDetails(item: QuoteItem): string {
-  if (item.kind === 'area' && item.widthCm && item.heightCm) {
-    return `${item.widthCm} × ${item.heightCm} cm · ${round(item.qty).toLocaleString('pt-BR')} cm²`
+  if (item.kind === 'area') {
+    if (quoteItemIsPiece(item)) return '1 peça'
+    return `${round(item.qty).toLocaleString('pt-BR')} cm²`
   }
   if (item.basis === 'hour') return `${item.qty} h`
   if (item.basis === 'fixed') return 'valor fixo'

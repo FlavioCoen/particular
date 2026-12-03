@@ -17,6 +17,8 @@ import {
   kindLabel,
   marginFromPrice,
   productCostPerBasis,
+  productPieceArea,
+  productPiecePrice,
   productSalePrice,
   unitLabel,
 } from '../lib/pricing'
@@ -290,6 +292,11 @@ export default function ProductsPage() {
                       variantCount > 0
                         ? Math.min(...product.variants.map((item) => item.price))
                         : productSalePrice(product, defaults.taxPct)
+                    const pieceArea = productPieceArea(product)
+                    const piecePrice =
+                      pieceArea > 0
+                        ? productPiecePrice(product, defaults.taxPct)
+                        : 0
                     const margin =
                       price > 0 && cost > 0 ? marginFromPrice(price, cost, 0) : 0
                     const parsed = splitCategoryPath(product.category)
@@ -361,13 +368,26 @@ export default function ProductsPage() {
                             : '—'}
                         </td>
                         <td className="px-5 py-3 text-right">
-                          <p className="font-semibold text-slate-900">
-                            {variantCount > 0 ? 'a partir de ' : ''}
-                            {product.kind === 'area'
-                              ? `R$ ${decimal(price, 4)}/cm²`
-                              : brl(price)}
-                          </p>
-                          {product.kind === 'area' ? (
+                          {product.kind === 'area' && pieceArea > 0 ? (
+                            <>
+                              <p className="font-semibold text-slate-900">
+                                {variantCount > 0 ? 'a partir de ' : ''}
+                                {brl(piecePrice)}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {decimal(pieceArea, 0)} cm² · R${' '}
+                                {decimal(price, 4)}/cm²
+                              </p>
+                            </>
+                          ) : (
+                            <p className="font-semibold text-slate-900">
+                              {variantCount > 0 ? 'a partir de ' : ''}
+                              {product.kind === 'area'
+                                ? `R$ ${decimal(price, 4)}/cm²`
+                                : brl(price)}
+                            </p>
+                          )}
+                          {product.kind === 'area' && pieceArea === 0 ? (
                             <p className="text-xs text-slate-500">
                               {brl(price * 10000)}/m²
                             </p>
@@ -414,6 +434,11 @@ export default function ProductsPage() {
                   variantCount > 0
                     ? Math.min(...product.variants.map((item) => item.price))
                     : productSalePrice(product, defaults.taxPct)
+                const pieceArea = productPieceArea(product)
+                const piecePrice =
+                  pieceArea > 0
+                    ? productPiecePrice(product, defaults.taxPct)
+                    : 0
                 const parsed = splitCategoryPath(product.category)
                 return (
                   <div key={product.id} className="px-4 py-3.5">
@@ -458,11 +483,18 @@ export default function ProductsPage() {
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-slate-900">
                               {variantCount > 0 ? 'a partir de ' : ''}
-                              {product.kind === 'area'
-                                ? `R$ ${decimal(price, 4)}/cm²`
-                                : brl(price)}
+                              {product.kind === 'area' && pieceArea > 0
+                                ? brl(piecePrice)
+                                : product.kind === 'area'
+                                  ? `R$ ${decimal(price, 4)}/cm²`
+                                  : brl(price)}
                             </p>
-                            {cost > 0 ? (
+                            {product.kind === 'area' && pieceArea > 0 ? (
+                              <p className="text-[11px] text-slate-500">
+                                {decimal(pieceArea, 0)} cm² · R${' '}
+                                {decimal(price, 4)}/cm²
+                              </p>
+                            ) : cost > 0 ? (
                               <p className="text-[11px] text-slate-500">
                                 Custo{' '}
                                 {product.kind === 'area'

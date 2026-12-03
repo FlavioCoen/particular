@@ -24,7 +24,7 @@ import {
   getSettings,
   updateQuote,
 } from '../data/repo'
-import type { Quote, QuoteStatus, Settings } from '../db/types'
+import type { Quote, QuoteItem, QuoteStatus, Settings } from '../db/types'
 import {
   brl,
   dateBR,
@@ -40,8 +40,11 @@ import {
 import { PAYMENT_META, STATUS_META, TYPE_META } from '../lib/labels'
 import { useConfirm } from '../lib/confirm'
 import {
+  distributeCardFee,
   quoteItemDetails,
+  quoteItemIsPiece,
   quoteTotals,
+  round,
   unitLabel,
 } from '../lib/pricing'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
@@ -55,6 +58,23 @@ import {
   PageHeader,
   cn,
 } from '../components/ui'
+
+function itemUnitPriceLabel(item: QuoteItem): string {
+  if (item.kind === 'area') {
+    if (quoteItemIsPiece(item)) return brl(item.total)
+    return `R$ ${item.unitPrice.toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    })}/cm²`
+  }
+  const suffix =
+    item.basis === 'hour'
+      ? '/h'
+      : item.basis === 'fixed'
+        ? ''
+        : `/${unitLabel(item.basis)}`
+  return `${brl(item.unitPrice)}${suffix}`
+}
 
 export default function QuoteView() {
   const { id } = useParams()
@@ -112,6 +132,10 @@ function QuoteDetail({
   const companyName = settings.company.name
   const companyLogo = settings.company.logo
   const totals = quoteTotals(quote, taxPct)
+  const displayItems = distributeCardFee(quote.items, totals.cardFee)
+  const displaySubtotal = round(
+    displayItems.reduce((sum, item) => sum + item.total, 0),
+  )
   const status = STATUS_META[quote.status]
   const expired =
     (quote.status === 'draft' || quote.status === 'sent') &&
@@ -434,7 +458,7 @@ function QuoteDetail({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-brand-100/80">
-                  {quote.items.map((item) => (
+                  {displayItems.map((item) => (
                     <tr
                       key={item.id}
                       className="odd:bg-white even:bg-brand-50/50"
@@ -451,7 +475,9 @@ function QuoteDetail({
                         </p>
                         <p className="text-xs text-slate-500">
                           {item.kind === 'area'
-                            ? 'Película'
+                            ? quoteItemIsPiece(item)
+                              ? 'Peça'
+                              : 'Material por área'
                             : item.kind === 'service'
                               ? 'Serviço'
                               : 'Produto'}
@@ -461,18 +487,7 @@ function QuoteDetail({
                         {quoteItemDetails(item)}
                       </td>
                       <td className="px-5 py-3 text-right text-slate-600">
-                        {item.kind === 'area'
-                          ? `R$ ${item.unitPrice.toLocaleString('pt-BR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 6,
-                            })}/cm²`
-                          : `${brl(item.unitPrice)}${
-                              item.basis === 'hour'
-                                ? '/h'
-                                : item.basis === 'fixed'
-                                  ? ''
-                                  : `/${unitLabel(item.basis)}`
-                            }`}
+                        {itemUnitPriceLabel(item)}
                       </td>
                       <td className="px-5 py-3 text-right font-semibold text-slate-900">
                         {brl(item.total)}
@@ -484,7 +499,7 @@ function QuoteDetail({
             </div>
 
             <div className="divide-y divide-brand-100/80 md:hidden">
-              {quote.items.map((item) => (
+              {displayItems.map((item) => (
                 <div key={item.id} className="px-4 py-3">
                   <p className="text-sm font-medium text-slate-900">
                     {item.description}
@@ -500,18 +515,7 @@ function QuoteDetail({
                   </p>
                   <div className="mt-1 flex items-end justify-between gap-2">
                     <span className="text-xs text-slate-500">
-                      {item.kind === 'area'
-                        ? `R$ ${item.unitPrice.toLocaleString('pt-BR', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 6,
-                          })}/cm²`
-                        : `${brl(item.unitPrice)}${
-                            item.basis === 'hour'
-                              ? '/h'
-                              : item.basis === 'fixed'
-                                ? ''
-                                : `/${unitLabel(item.basis)}`
-                          }`}
+                      {itemUnitPriceLabel(item)}
                     </span>
                     <span className="text-sm font-semibold text-slate-900">
                       {brl(item.total)}
@@ -537,7 +541,7 @@ function QuoteDetail({
           <Card>
             <CardHeader title="Resumo" />
             <div className="space-y-2 p-5">
-              <Row label="Subtotal" value={brl(totals.itemsSubtotal)} />
+              <Row label="Subtotal" value={brl(displaySubtotal)} />
               {totals.discount > 0 ? (
                 <Row
                   label="Desconto"
@@ -547,9 +551,6 @@ function QuoteDetail({
               ) : null}
               {totals.shipping > 0 ? (
                 <Row label="Deslocamento" value={brl(totals.shipping)} />
-              ) : null}
-              {totals.cardFee > 0 ? (
-                <Row label="Acréscimo cartão" value={brl(totals.cardFee)} />
               ) : null}
               <div className="my-3 border-t border-slate-100" />
               <div className="flex items-baseline justify-between gap-3">
@@ -635,6 +636,12 @@ function QuoteDetail({
             <CardHeader title="Análise interna" description="Não vai no PDF." />
             <div className="space-y-2 p-5">
               <Row label="Custo dos itens" value={brl(totals.cost)} />
+              {totals.cardFee > 0 ? (
+                <Row
+                  label="Juros do cartão (nos itens)"
+                  value={brl(totals.cardFee)}
+                />
+              ) : null}
               <Row
                 label={`Imposto (${percent(taxPct)})`}
                 value={brl(totals.tax)}

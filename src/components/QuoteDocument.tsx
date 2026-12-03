@@ -9,7 +9,14 @@ import {
   validityDate,
 } from '../lib/format'
 import { PAYMENT_META } from '../lib/labels'
-import { quoteItemDetails, quoteTotals, round, unitLabel } from '../lib/pricing'
+import {
+  distributeCardFee,
+  quoteItemDetails,
+  quoteItemIsPiece,
+  quoteTotals,
+  round,
+  unitLabel,
+} from '../lib/pricing'
 import { cn } from './ui'
 
 interface QuoteDocumentProps {
@@ -21,6 +28,7 @@ interface QuoteDocumentProps {
 
 function formatUnitPrice(item: QuoteItem): string {
   if (item.kind === 'area') {
+    if (quoteItemIsPiece(item)) return brl(item.total)
     return `R$ ${item.unitPrice.toLocaleString('pt-BR', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 6,
@@ -247,8 +255,10 @@ export function QuoteDocument({
   const totals = quoteTotals(quote, settings.defaults.taxPct)
   const company = settings.company
 
-  const productItems = quote.items.filter((item) => item.kind !== 'service')
-  const serviceItems = quote.items.filter((item) => item.kind === 'service')
+  // O acréscimo do cartão é embutido nos itens para o cliente não ver juros.
+  const displayItems = distributeCardFee(quote.items, totals.cardFee)
+  const productItems = displayItems.filter((item) => item.kind !== 'service')
+  const serviceItems = displayItems.filter((item) => item.kind === 'service')
   const productsSubtotal = round(
     productItems.reduce((sum, item) => sum + item.total, 0),
   )
@@ -451,7 +461,7 @@ export function QuoteDocument({
             subtotalLabel="Subtotal de produtos e materiais"
             subtotal={productsSubtotal}
             descriptionHeader="Descrição"
-            qtyHeader="Qtd. / Medidas"
+            qtyHeader="Qtd."
             priceHeader="Valor unitário"
             fixedA4={fixedA4}
           />
