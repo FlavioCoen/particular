@@ -33,11 +33,6 @@ function numOrNull(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function optionalNum(value: unknown): number | undefined {
-  const parsed = numOrNull(value)
-  return parsed === null ? undefined : parsed
-}
-
 function bool(value: unknown, fallback = true): boolean {
   return typeof value === 'boolean' ? value : fallback
 }
@@ -192,9 +187,6 @@ export function productFromRow(row: ProductRow): Product {
           lengthCm: num(roll.lengthCm),
           cost: num(roll.cost),
           wastePct: num(roll.wastePct),
-          pieceWidthCm: optionalNum(roll.pieceWidthCm),
-          pieceHeightCm: optionalNum(roll.pieceHeightCm),
-          pricePerMeter: optionalNum(roll.pricePerMeter),
         }
       : null,
     optionGroups: optionGroupsFromJson(row.option_groups),

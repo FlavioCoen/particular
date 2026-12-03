@@ -16,20 +16,14 @@ export type QuoteStatus =
 export type PaymentMethod = 'pix' | 'cash' | 'card' | 'transfer' | 'other'
 
 export interface Roll {
-  /** Largura do material/rolo em centímetros. */
+  /** Largura da peça de referência em centímetros. */
   widthCm: number
-  /** Comprimento de referência em centímetros (1 metro = 100). */
+  /** Altura da peça de referência em centímetros. */
   lengthCm: number
-  /** Custo do metro linear (ou custo total do rolo, em produtos antigos). */
+  /** Custo da peça de referência em reais. */
   cost: number
   /** Perda técnica em %. */
   wastePct: number
-  /** Largura da peça pronta em centímetros. */
-  pieceWidthCm?: number
-  /** Altura da peça pronta em centímetros. */
-  pieceHeightCm?: number
-  /** Preço de venda do metro linear em reais. */
-  pricePerMeter?: number
 }
 
 export interface ProductOption {

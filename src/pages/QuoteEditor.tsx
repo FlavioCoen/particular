@@ -55,9 +55,7 @@ import {
   itemCostTotal,
   itemTotal,
   productCostPerBasis,
-  productPieceArea,
   productSalePrice,
-  quoteItemIsPiece,
   quoteTotals,
   round,
   unitLabel,
@@ -749,9 +747,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                               {item.variantLabel?.trim()
                                 ? item.variantLabel
                                 : item.kind === 'area'
-                                  ? quoteItemIsPiece(item)
-                                    ? `Peça ${decimal(item.widthCm ?? 0, 1)} × ${decimal(item.heightCm ?? 0, 1)} cm`
-                                    : 'Material por cm²'
+                                  ? 'Peça por cm²'
                                   : item.kind === 'service'
                                     ? 'Serviço'
                                     : 'Produto'}
@@ -764,7 +760,9 @@ function QuoteEditor({ id }: { id: string | null }) {
                                   {decimal(item.qty, 0)} cm²
                                 </p>
                                 <p className="text-[11px] text-slate-400">
-                                  medida da peça
+                                  {item.widthCm && item.heightCm
+                                    ? `${decimal(item.widthCm, 1)} × ${decimal(item.heightCm, 1)} cm`
+                                    : 'área calculada'}
                                 </p>
                               </div>
                             ) : item.basis === 'fixed' ? (
@@ -875,9 +873,7 @@ function QuoteEditor({ id }: { id: string | null }) {
                               {item.variantLabel?.trim()
                                 ? item.variantLabel
                                 : item.kind === 'area'
-                                  ? quoteItemIsPiece(item)
-                                    ? `Peça ${decimal(item.widthCm ?? 0, 1)} × ${decimal(item.heightCm ?? 0, 1)} cm`
-                                    : 'Material por cm²'
+                                  ? 'Peça por cm²'
                                   : item.kind === 'service'
                                     ? 'Serviço'
                                     : 'Produto'}
@@ -900,9 +896,16 @@ function QuoteEditor({ id }: { id: string | null }) {
                               Qtd / medidas
                             </p>
                             {item.kind === 'area' ? (
-                              <p className="text-sm text-slate-700">
-                                {decimal(item.qty, 0)} cm²
-                              </p>
+                              <div>
+                                <p className="text-sm text-slate-700">
+                                  {decimal(item.qty, 0)} cm²
+                                </p>
+                                <p className="text-[11px] text-slate-400">
+                                  {item.widthCm && item.heightCm
+                                    ? `${decimal(item.widthCm, 1)} × ${decimal(item.heightCm, 1)} cm`
+                                    : 'área calculada'}
+                                </p>
+                              </div>
                             ) : item.basis === 'fixed' ? (
                               <p className="text-sm text-slate-600">Valor fixo</p>
                             ) : (
@@ -1443,8 +1446,6 @@ function AddItemPanel({
 
   const product = products.find((item) => item.id === add.productId) ?? null
   const isArea = mode === 'catalog' && product?.kind === 'area'
-  const pieceArea = product ? productPieceArea(product) : 0
-  const isPiece = Boolean(isArea && pieceArea > 0)
   const isFixed =
     mode === 'catalog'
       ? product?.basis === 'fixed'
@@ -1485,21 +1486,14 @@ function AddItemPanel({
         .startsWith(brandName.toLocaleLowerCase('pt-BR'))
         ? `${brandName} ${selected.name}`
         : selected.name
-    const selectedPieceArea = productPieceArea(selected)
     setAdd({
       productId,
       customKind: 'unit',
       selections: {},
-      description,
+      description: selected.kind === 'area' ? '' : description,
       qty: '1',
-      width:
-        selectedPieceArea > 0 && selected.roll?.pieceWidthCm
-          ? String(selected.roll.pieceWidthCm)
-          : '',
-      height:
-        selectedPieceArea > 0 && selected.roll?.pieceHeightCm
-          ? String(selected.roll.pieceHeightCm)
-          : '',
+      width: '',
+      height: '',
       price:
         salePrice > 0
           ? String(round(salePrice, selected.kind === 'area' ? 6 : 2))
@@ -1622,13 +1616,7 @@ function AddItemPanel({
       ? Math.min(...item.variants.map((variant) => variant.price))
       : productSalePrice(item, taxPct)
     if (item.kind === 'area') {
-      const itemPieceArea = productPieceArea(item)
-      if (itemPieceArea > 0) {
-        const piecePrice = value * itemPieceArea
-        const formatted = `${brl(piecePrice)}/peça`
-        return hasVar ? `a partir de ${formatted}` : formatted
-      }
-      const formatted = `R$ ${decimal(value, 4)}/cm²`
+      const formatted = `R$ ${decimal(value, 6)}/cm²`
       return hasVar ? `a partir de ${formatted}` : formatted
     }
     return hasVar ? `a partir de ${brl(value)}` : brl(value)
@@ -1911,22 +1899,24 @@ function AddItemPanel({
                   </div>
 
                   <div className="mt-3 grid gap-3 sm:grid-cols-12">
-                    <Field
-                      label="Descrição no orçamento"
-                      htmlFor="add-catalog-description"
-                      className="sm:col-span-12"
-                    >
-                      <Input
-                        id="add-catalog-description"
-                        value={add.description}
-                        onChange={(event) =>
-                          setAdd((current) => ({
-                            ...current,
-                            description: event.target.value,
-                          }))
-                        }
-                      />
-                    </Field>
+                    {!isArea ? (
+                      <Field
+                        label="Descrição no orçamento"
+                        htmlFor="add-catalog-description"
+                        className="sm:col-span-12"
+                      >
+                        <Input
+                          id="add-catalog-description"
+                          value={add.description}
+                          onChange={(event) =>
+                            setAdd((current) => ({
+                              ...current,
+                              description: event.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
+                    ) : null}
 
                     {hasVariants
                       ? optionGroups.map((group) => (
@@ -1952,16 +1942,7 @@ function AddItemPanel({
                         ))
                       : null}
 
-                    {isPiece ? (
-                      <div className="sm:col-span-12 rounded-lg border border-brand-100 bg-brand-50/60 px-3 py-2 text-xs text-brand-900">
-                        Peça cadastrada · valor{' '}
-                        <strong>{brl(preview)}</strong>
-                        <span className="text-brand-700">
-                          {' '}
-                          — a descrição e o valor já vão prontos para o orçamento.
-                        </span>
-                      </div>
-                    ) : isArea ? (
+                    {isArea ? (
                       <>
                         <Field label="Largura (cm)" className="sm:col-span-3">
                           <Input
@@ -1993,21 +1974,38 @@ function AddItemPanel({
                             placeholder="60"
                           />
                         </Field>
+                        <div className="flex items-end sm:col-span-6">
+                          <div className="w-full rounded-lg border border-brand-100 bg-white px-3 py-2 text-xs text-slate-600">
+                            <p>
+                              Área calculada:{' '}
+                              <strong className="text-slate-800">
+                                {area > 0
+                                  ? `${decimal(area, 0)} cm²`
+                                  : '—'}
+                              </strong>
+                            </p>
+                            <p>
+                              Valor:{' '}
+                              <strong className="text-brand-800">
+                                {brl(preview)}
+                              </strong>
+                            </p>
+                          </div>
+                        </div>
                         <Field
-                          label="Preço por cm² (R$)"
-                          className="sm:col-span-3"
+                          label="O que será feito"
+                          className="sm:col-span-12"
+                          hint="Este nome aparece no orçamento."
                         >
                           <Input
-                            type="number"
-                            min="0"
-                            step="0.000001"
-                            value={add.price}
+                            value={add.description}
                             onChange={(event) =>
                               setAdd((current) => ({
                                 ...current,
-                                price: event.target.value,
+                                description: event.target.value,
                               }))
                             }
+                            placeholder="Ex.: PPF capô, película farol, insulfilm..."
                           />
                         </Field>
                       </>

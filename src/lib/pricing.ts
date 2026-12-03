@@ -53,22 +53,6 @@ export function productCostPerBasis(product: Product): number {
   return product.cost
 }
 
-/** Área da peça pronta cadastrada no produto (altura × largura), em cm². */
-export function productPieceArea(product: Product): number {
-  if (product.kind !== 'area' || !product.roll) return 0
-  const width = product.roll.pieceWidthCm ?? 0
-  const height = product.roll.pieceHeightCm ?? 0
-  if (width <= 0 || height <= 0) return 0
-  return round(width * height, 2)
-}
-
-/** Preço de venda da peça pronta (área × preço por cm²). */
-export function productPiecePrice(product: Product, defaultTaxPct: number): number {
-  const area = productPieceArea(product)
-  if (area <= 0) return 0
-  return round(area * productSalePrice(product, defaultTaxPct))
-}
-
 /** Preço de venda por unidade, cm², hora ou serviço fixo. */
 export function productSalePrice(product: Product, defaultTaxPct: number): number {
   if (product.priceOverride !== null && product.priceOverride >= 0) {
