@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -39,11 +39,12 @@ export default function Dashboard() {
   const productCount = useDataQuery(countProducts, [])
   const clientCount = useDataQuery(countClients, [])
 
+  const [today] = useState(() => new Date())
   const taxPct = settings?.defaults.taxPct ?? 0
-  const list = quotes ?? []
+  const list = useMemo(() => quotes ?? [], [quotes])
 
   const metrics = useMemo(() => {
-    const currentMonth = monthKey(new Date())
+    const currentMonth = monthKey(today)
     const monthQuotes = list.filter(
       (quote) => monthKey(new Date(quote.createdAt)) === currentMonth,
     )
@@ -70,7 +71,7 @@ export default function Dashboard() {
       openValue,
       ticket: approved.length > 0 ? approvedValue / approved.length : 0,
     }
-  }, [list, taxPct])
+  }, [list, taxPct, today])
 
   const recent = list.slice(0, 6)
   const needsSetup =
@@ -81,7 +82,7 @@ export default function Dashboard() {
     <div className="space-y-6">
       <PageHeader
         title="Painel"
-        subtitle={new Date().toLocaleDateString('pt-BR', {
+        subtitle={today.toLocaleDateString('pt-BR', {
           weekday: 'long',
           day: '2-digit',
           month: 'long',

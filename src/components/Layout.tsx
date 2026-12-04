@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import {
   Calculator,
   Cloud,
@@ -38,12 +38,11 @@ const navItems: NavItem[] = [
   { to: '/config', label: 'Configurações', icon: SettingsIcon },
 ]
 
-/** Destinos fixos da barra inferior (o botão + fica no centro). */
+/** Destinos principais da barra inferior (o botão + fica no centro e Mais abre o menu completo). */
 const bottomItems: NavItem[] = [
   { to: '/', label: 'Painel', icon: LayoutDashboard, end: true },
   { to: '/orcamentos', label: 'Orçamentos', icon: FileText },
   { to: '/produtos', label: 'Produtos', icon: Package },
-  { to: '/clientes', label: 'Clientes', icon: Users },
 ]
 
 function Brand({ compact = false }: { compact?: boolean }) {
@@ -127,6 +126,7 @@ function BottomLink({ to, label, icon: Icon, end }: NavItem) {
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
+  const navigationType = useNavigationType()
   const { configured, profile, isOwner, signOut } = useAuth()
   const { updateAvailable, updating } = usePwaState()
   const settings = useDataQuery(getSettings, [])
@@ -136,11 +136,16 @@ export default function Layout() {
   const hideBottomNav =
     location.pathname.startsWith('/orcamentos/novo') ||
     location.pathname.endsWith('/editar')
+  const moreActive =
+    location.pathname.startsWith('/clientes') ||
+    location.pathname.startsWith('/config') ||
+    location.pathname.startsWith('/admin')
 
   useEffect(() => {
-    setMobileOpen(false)
-    window.scrollTo({ top: 0 })
-  }, [location.pathname])
+    if (navigationType !== 'POP') {
+      window.scrollTo({ top: 0 })
+    }
+  }, [location.pathname, navigationType])
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -211,17 +216,22 @@ export default function Layout() {
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-brand-100 bg-white/90 px-4 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-brand-100 bg-white/90 px-4 backdrop-blur lg:hidden">
         <Brand compact />
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-brand-50"
-          aria-label="Mais opções"
-        >
-          <Menu className="h-5 w-5" />
-          Mais
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="max-w-36 truncate text-xs font-medium text-slate-500">
+            {companyName}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition hover:bg-brand-50"
+            aria-label="Abrir menu"
+          >
+            <Menu className="h-5 w-5" />
+            Menu
+          </button>
+        </div>
       </header>
 
       {mobileOpen ? (
@@ -321,22 +331,36 @@ export default function Layout() {
       </div>
 
       {hideBottomNav ? null : (
-        <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-brand-100 bg-white/95 shadow-[0_-4px_20px_rgba(11,61,117,0.08)] backdrop-blur lg:hidden">
+        <nav
+          aria-label="Navegação principal"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-brand-100 bg-white/95 shadow-[0_-4px_20px_rgba(11,61,117,0.08)] backdrop-blur lg:hidden"
+        >
           <div className="safe-bottom mx-auto grid max-w-lg grid-cols-5 items-end px-2">
-          <BottomLink {...bottomItems[0]} />
-          <BottomLink {...bottomItems[1]} />
-          <div className="flex justify-center">
-            <NavLink
-              to="/orcamentos/novo"
-              aria-label="Novo orçamento"
-              className="-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-brand-700 text-white shadow-lg ring-4 ring-white transition active:scale-95"
+            <BottomLink {...bottomItems[0]} />
+            <BottomLink {...bottomItems[1]} />
+            <div className="flex justify-center">
+              <NavLink
+                to="/orcamentos/novo"
+                aria-label="Novo orçamento"
+                className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-brand-700 text-white shadow-lg ring-4 ring-white transition active:scale-95"
+              >
+                <Plus className="h-6 w-6" />
+              </NavLink>
+            </div>
+            <BottomLink {...bottomItems[2]} />
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className={cn(
+                'flex flex-col items-center gap-1 px-1 pb-2 pt-2.5 text-[11px] font-medium transition',
+                moreActive || mobileOpen ? 'text-brand-700' : 'text-slate-500',
+              )}
+              aria-label="Mais opções"
             >
-              <Plus className="h-6 w-6" />
-            </NavLink>
+              <Menu className="h-5 w-5" />
+              <span>Mais</span>
+            </button>
           </div>
-          <BottomLink {...bottomItems[2]} />
-          <BottomLink {...bottomItems[3]} />
-        </div>
         </nav>
       )}
     </div>

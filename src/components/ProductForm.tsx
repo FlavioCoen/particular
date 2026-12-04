@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   Calculator,
-  ChevronDown,
-  ChevronUp,
   Info,
   Plus,
   Trash2,
 } from 'lucide-react'
 import { newId } from '../db/db'
-import { saveProduct, saveSettings } from '../data/repo'
+import { getSettings, saveProduct, saveSettings } from '../data/repo'
 import type {
   PriceBasis,
   Product,
@@ -140,8 +138,18 @@ function initialState(product: Product | null): ProductFormState {
     product.priceOverride !== null
       ? product.priceOverride
       : productSalePrice(product, 0)
+  const areaBaseName = [parsedCategory.root, parsedCategory.brand]
+    .filter(Boolean)
+    .join(' ')
+  const areaSpecName = isArea
+    ? product.name === areaBaseName
+      ? ''
+      : areaBaseName && product.name.startsWith(`${areaBaseName} `)
+        ? product.name.slice(areaBaseName.length + 1)
+        : product.name
+    : product.name
   return {
-    name: product.name,
+    name: areaSpecName,
     category: parsedCategory.root,
     brand: parsedCategory.brand,
     kind: product.kind,
@@ -178,43 +186,57 @@ const kindOptions: Array<{ value: ProductKind; label: string }> = [
   { value: 'service', label: 'Serviço' },
 ]
 
-export function ProductForm({
-  open,
-  product,
-  categories,
-  products = [],
-  settings,
-  onClose,
-}: {
+type ProductFormTab = 'basic' | 'pricing' | 'variants'
+
+export function ProductForm(props: {
   open: boolean
   product: Product | null
   categories: ProductCategory[]
   products?: Product[]
   settings: Settings | null
   onClose: () => void
+  onSaved?: (product: Product) => void
+}) {
+  if (!props.open) return null
+  return (
+    <ProductFormInner
+      key={props.product?.id ?? 'new'}
+      product={props.product}
+      categories={props.categories}
+      products={props.products}
+      settings={props.settings}
+      onClose={props.onClose}
+      onSaved={props.onSaved}
+    />
+  )
+}
+
+function ProductFormInner({
+  product,
+  categories,
+  products = [],
+  settings,
+  onClose,
+  onSaved,
+}: {
+  product: Product | null
+  categories: ProductCategory[]
+  products?: Product[]
+  settings: Settings | null
+  onClose: () => void
+  onSaved?: (product: Product) => void
 }) {
   const [form, setForm] = useState<ProductFormState>(() => initialState(product))
+  const [activeTab, setActiveTab] = useState<ProductFormTab>('basic')
   const [creatingCategory, setCreatingCategory] = useState(false)
   const [creatingBrand, setCreatingBrand] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
-  const [showCosts, setShowCosts] = useState(false)
-  const [showVariations, setShowVariations] = useState(false)
+  const [showCosts, setShowCosts] = useState(() =>
+    (product?.variants ?? []).some((item) => item.cost !== null),
+  )
   const saveMode = useRef<'close' | 'next'>('close')
-
-  useEffect(() => {
-    if (open) {
-      setForm(initialState(product))
-      setCreatingCategory(false)
-      setCreatingBrand(false)
-      setShowCosts((product?.variants ?? []).some((item) => item.cost !== null))
-      setShowVariations((product?.optionGroups ?? []).length > 0)
-      setError('')
-      setNotice('')
-      saveMode.current = 'close'
-    }
-  }, [open, product])
 
   function patch(values: Partial<ProductFormState>) {
     setForm((current) => ({ ...current, ...values }))
@@ -405,8 +427,9 @@ export function ProductForm({
   }
 
   async function ensureCategoryAndBrand(rootName: string, brandName: string) {
-    if (!settings || !rootName) return
-    const currentCategories = [...(settings.defaults.categories ?? [])]
+    if (!rootName) return
+    const latestSettings = await getSettings()
+    const currentCategories = [...(latestSettings.defaults.categories ?? [])]
     let changed = false
 
     let root = rootCategories(currentCategories).find(
@@ -441,9 +464,9 @@ export function ProductForm({
 
     if (!changed) return
     await saveSettings({
-      ...settings,
+      ...latestSettings,
       defaults: {
-        ...settings.defaults,
+        ...latestSettings.defaults,
         categories: currentCategories,
       },
       updatedAt: nowIso(),
@@ -456,18 +479,22 @@ export function ProductForm({
     setNotice('')
 
     if (form.category.trim().includes('>')) {
+      setActiveTab('basic')
       setError('Não use ">" no nome da categoria.')
       return
     }
     if (form.brand.trim().includes('>')) {
+      setActiveTab('basic')
       setError('Não use ">" no nome da marca.')
       return
     }
     if (form.kind !== 'area' && !form.name.trim()) {
+      setActiveTab('basic')
       setError('Informe o modelo ou nome do produto.')
       return
     }
     if (form.kind === 'area' && !form.category.trim()) {
+      setActiveTab('basic')
       setError('Informe a categoria.')
       return
     }
@@ -483,15 +510,18 @@ export function ProductForm({
           .filter((option) => option.label.length > 0)
 
         if (!name) {
+          setActiveTab('variants')
           setError('Dê um nome para cada grupo de opções.')
           return
         }
         if (options.length < 2) {
+          setActiveTab('variants')
           setError(`O grupo "${name}" precisa de pelo menos 2 opções.`)
           return
         }
         const unique = new Set(options.map((option) => option.label.toLowerCase()))
         if (unique.size !== options.length) {
+          setActiveTab('variants')
           setError(`Há opções repetidas no grupo "${name}".`)
           return
         }
@@ -500,10 +530,12 @@ export function ProductForm({
 
       const combinationsToSave = productCombinations(normalizedGroups)
       if (combinationsToSave.length === 0) {
+        setActiveTab('variants')
         setError('Não foi possível gerar as combinações de preço.')
         return
       }
       if (combinationsToSave.length > 120) {
+        setActiveTab('variants')
         setError(
           'Muitas combinações (máximo 120). Reduza a quantidade de opções.',
         )
@@ -520,6 +552,7 @@ export function ProductForm({
       for (const combination of combinationsToSave) {
         const price = safeNumber(priceFor(combination.key))
         if (price <= 0) {
+          setActiveTab('variants')
           setError(
             `Defina o preço de "${combination.labels.join(' · ')}".`,
           )
@@ -527,6 +560,7 @@ export function ProductForm({
         }
         const costValue = form.variantCosts[combination.key]?.trim() ?? ''
         if (costValue && safeNumber(costValue) < 0) {
+          setActiveTab('variants')
           setError('O custo não pode ser negativo.')
           return
         }
@@ -544,24 +578,29 @@ export function ProductForm({
         safeNumber(form.refWidthCm) <= 0 ||
         safeNumber(form.refHeightCm) <= 0
       ) {
+        setActiveTab('pricing')
         setError('Informe a largura e a altura.')
         return
       }
       if (safeNumber(form.refSale) <= 0) {
+        setActiveTab('pricing')
         setError('Informe o valor de venda.')
         return
       }
       if (safeNumber(form.refCost) < 0) {
+        setActiveTab('pricing')
         setError('O custo não pode ser negativo.')
         return
       }
       if (safeNumber(form.wastePct) < 0 || safeNumber(form.wastePct) >= 100) {
+        setActiveTab('pricing')
         setError('A perda deve ficar entre 0% e 99%.')
         return
       }
     }
 
     if (form.optionGroups.length === 0 && salePrice <= 0) {
+      setActiveTab('pricing')
       setError(
         form.kind === 'service'
           ? 'Informe o preço de venda do serviço.'
@@ -592,11 +631,17 @@ export function ProductForm({
 
       const rootName = form.category.trim()
       const brandName = form.brand.trim()
+      const specName = form.name.trim()
+      const areaBase = [rootName, brandName].filter(Boolean).join(' ')
       const finalCategory = buildCategoryPath(rootName, brandName)
       const finalName =
         kind === 'area'
-          ? [rootName, brandName].filter(Boolean).join(' ') || 'PPF'
-          : form.name.trim()
+          ? specName
+            ? areaBase
+              ? `${areaBase} ${specName}`
+              : specName
+            : areaBase || 'PPF'
+          : specName
 
       await ensureCategoryAndBrand(rootName, brandName)
 
@@ -622,6 +667,7 @@ export function ProductForm({
       }
 
       await saveProduct(saved)
+      onSaved?.(saved)
 
       if (saveMode.current === 'next' && !product) {
         saveMode.current = 'close'
@@ -635,7 +681,7 @@ export function ProductForm({
         }))
         setCreatingCategory(false)
         setCreatingBrand(false)
-        setShowVariations(false)
+        setActiveTab('basic')
         setShowCosts(false)
         setNotice(
           kind === 'area'
@@ -659,7 +705,7 @@ export function ProductForm({
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       title={product ? 'Editar produto' : 'Novo produto'}
       description={
@@ -700,6 +746,46 @@ export function ProductForm({
       }
     >
       <form id="product-form" onSubmit={handleSubmit} className="space-y-4">
+        <div
+          role="tablist"
+          aria-label="Etapas do cadastro"
+          className="grid grid-cols-3 gap-1 rounded-xl border border-brand-100 bg-brand-50/70 p-1"
+        >
+          {(
+            [
+              { id: 'basic', label: '1. Básico' },
+              {
+                id: 'pricing',
+                label: form.kind === 'area' ? '2. Medidas / Preço' : '2. Preço',
+              },
+              {
+                id: 'variants',
+                label:
+                  form.optionGroups.length > 0
+                    ? `3. Variações (${form.optionGroups.length})`
+                    : '3. Variações',
+              },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                'rounded-lg px-2 py-2 text-xs font-semibold transition',
+                activeTab === tab.id
+                  ? 'bg-white text-brand-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className={cn('space-y-4', activeTab !== 'basic' && 'hidden')}>
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-slate-700">Tipo</p>
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
@@ -827,22 +913,65 @@ export function ProductForm({
             </Field>
           </div>
 
-          {form.kind !== 'area' ? (
-            <Field
-              label="3. Modelo / nome do produto"
-              htmlFor="product-name"
-              required
-            >
-              <Input
-                id="product-name"
-                value={form.name}
-                onChange={(event) => patch({ name: event.target.value })}
-                placeholder="Ex.: 5010, Cyber EX360, 400x4"
-              />
-            </Field>
-          ) : null}
+          <Field
+            label={
+              form.kind === 'area'
+                ? '3. Modelo / especificação (opcional)'
+                : '3. Modelo / nome do produto'
+            }
+            htmlFor="product-name"
+            required={form.kind !== 'area'}
+            hint={
+              form.kind === 'area'
+                ? 'Ex.: G5, G20, PPF Brilho — ajuda a diferenciar películas da mesma marca.'
+                : undefined
+            }
+          >
+            <Input
+              id="product-name"
+              value={form.name}
+              onChange={(event) => patch({ name: event.target.value })}
+              placeholder={
+                form.kind === 'area'
+                  ? 'Ex.: G5, G20, Transparente (opcional)'
+                  : 'Ex.: 5010, Cyber EX360, 400x4'
+              }
+            />
+          </Field>
         </div>
 
+        <Field label="Observações" htmlFor="product-description">
+          <Textarea
+            id="product-description"
+            value={form.description}
+            onChange={(event) => patch({ description: event.target.value })}
+            placeholder="Detalhes que aparecem no orçamento (opcional)."
+          />
+        </Field>
+
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            checked={form.active}
+            onChange={(event) => patch({ active: event.target.checked })}
+          />
+          Item ativo no catálogo
+        </label>
+
+        <div className="flex justify-end pt-1">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setActiveTab('pricing')}
+          >
+            Ir para {form.kind === 'area' ? 'Medidas / Preço' : 'Preço'} →
+          </Button>
+        </div>
+        </div>
+
+        <div className={cn('space-y-4', activeTab !== 'pricing' && 'hidden')}>
         {form.kind === 'area' ? (
           <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
             <div>
@@ -1034,32 +1163,11 @@ export function ProductForm({
             ) : null}
           </div>
         ) : null}
+        </div>
 
+        <div className={cn('space-y-4', activeTab !== 'variants' && 'hidden')}>
         <div className="rounded-lg border border-slate-200 bg-slate-50/60">
-          <button
-            type="button"
-            onClick={() => setShowVariations((current) => !current)}
-            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-          >
-            <span>
-              <span className="block text-xs font-semibold text-slate-800">
-                Variações de preço deste modelo (opcional)
-              </span>
-              <span className="block text-[11px] text-slate-500">
-                {form.optionGroups.length > 0
-                  ? `${form.optionGroups.length} grupo(s) configurado(s)`
-                  : 'Só abra se o mesmo modelo mudar de preço por tamanho, cor ou voltagem.'}
-              </span>
-            </span>
-            {showVariations ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
-            )}
-          </button>
-
-          {showVariations ? (
-            <div className="border-t border-slate-200 p-4">
+          <div className="p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold text-slate-800">
@@ -1262,28 +1370,9 @@ export function ProductForm({
                   )}
                 </div>
               ) : null}
-            </div>
-          ) : null}
+          </div>
         </div>
-
-        <Field label="Observações" htmlFor="product-description">
-          <Textarea
-            id="product-description"
-            value={form.description}
-            onChange={(event) => patch({ description: event.target.value })}
-            placeholder="Detalhes que aparecem no orçamento (opcional)."
-          />
-        </Field>
-
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-            checked={form.active}
-            onChange={(event) => patch({ active: event.target.checked })}
-          />
-          Item ativo no catálogo
-        </label>
+        </div>
 
         {notice ? (
           <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700">

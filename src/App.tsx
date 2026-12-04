@@ -73,17 +73,41 @@ function LoadingScreen() {
   )
 }
 
+function ProfileErrorScreen() {
+  const { refreshProfile, signOut } = useAuth()
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-100 px-4 text-center">
+      <div className="max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <p className="text-base font-semibold text-slate-900">
+          Não foi possível verificar seu acesso
+        </p>
+        <p className="mt-1.5 text-sm text-slate-500">
+          Verifique sua conexão com a internet e tente novamente.
+        </p>
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <Button onClick={() => void refreshProfile()}>Tentar novamente</Button>
+          <Button variant="secondary" onClick={() => void signOut()}>
+            Sair
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Sem Supabase configurado, o app continua funcionando em modo local.
  * Com Supabase configurado, exige login e aprovação do administrador.
  */
 function Gate() {
-  const { configured, loading, recovery, session, status } = useAuth()
+  const { configured, loading, recovery, session, status, profileError } =
+    useAuth()
 
   if (!configured) return <AppRoutes />
   if (loading) return <LoadingScreen />
   if (recovery) return <AuthPage />
   if (!session) return <AuthPage />
+  if (profileError) return <ProfileErrorScreen />
   if (status !== 'active') return <PendingPage />
 
   return <AppRoutes />

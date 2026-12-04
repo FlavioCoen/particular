@@ -110,7 +110,13 @@ export interface QuoteTotals {
   itemsSubtotal: number
   discount: number
   shipping: number
+  /** Valor à vista desejado (subtotal - desconto + deslocamento). */
+  base: number
   cardFee: number
+  /** Taxa estimada que a operadora desconta sobre o valor passado no cartão. */
+  machineFee: number
+  /** Valor líquido estimado que cai na conta após a taxa da maquininha. */
+  netReceived: number
   total: number
   deposit: number
   balance: number
@@ -127,22 +133,46 @@ export function quoteTotals(quote: QuoteTotalsInput, taxPct: number): QuoteTotal
   const cost = round(quote.items.reduce((sum, item) => sum + item.costTotal, 0))
   const discount = round(clamp(quote.discount, 0, itemsSubtotal))
   const shipping = round(Math.max(quote.shipping, 0))
-  const base = round(itemsSubtotal - discount + shipping)
-  const cardFee =
-    quote.payment.method === 'card' && quote.payment.passCardFee !== false
-      ? round((base * Math.max(quote.payment.cardFeePct, 0)) / 100)
+  const base = round(Math.max(itemsSubtotal - discount + shipping, 0))
+
+  const feePct =
+    quote.payment.method === 'card'
+      ? clamp(quote.payment.cardFeePct, 0, 99.9)
       : 0
+  const rate = feePct / 100
+  const initialDeposit = round(clamp(quote.payment.deposit, 0, base))
+  const cardBase = round(Math.max(base - initialDeposit, 0))
+
+  let cardFee = 0
+  if (
+    quote.payment.method === 'card' &&
+    quote.payment.passCardFee !== false &&
+    rate > 0 &&
+    cardBase > 0
+  ) {
+    // Cálculo "por dentro" (gross-up): garante que após o desconto da operadora
+    // caia na conta exatamente o valor à vista desejado.
+    const chargedOnCard = round(cardBase / (1 - rate))
+    cardFee = round(Math.max(chargedOnCard - cardBase, 0))
+  }
+
   const total = round(base + cardFee)
-  const tax = round((total * taxPct) / 100)
-  const profit = round(total - tax - cost)
   const deposit = round(clamp(quote.payment.deposit, 0, total))
   const balance = round(total - deposit)
+  const machineFee =
+    quote.payment.method === 'card' && rate > 0 ? round(balance * rate) : 0
+  const netReceived = round(total - machineFee)
+  const tax = round((total * taxPct) / 100)
+  const profit = round(netReceived - tax - cost)
   const installments = Math.max(1, Math.round(quote.payment.installments))
   return {
     itemsSubtotal,
     discount,
     shipping,
+    base,
     cardFee,
+    machineFee,
+    netReceived,
     total,
     deposit,
     balance,

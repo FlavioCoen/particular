@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
@@ -31,7 +31,7 @@ import {
 export default function QuotesPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => searchParams.get('busca') ?? '')
   const [status, setStatus] = useState<'all' | QuoteStatus>('all')
   const [type, setType] = useState<'all' | QuoteType>('all')
 
@@ -39,9 +39,11 @@ export default function QuotesPage() {
   const quotes = useDataQuery(listQuotes, [])
 
   const paramSearch = searchParams.get('busca') ?? ''
-  useEffect(() => {
+  const [prevParamSearch, setPrevParamSearch] = useState(paramSearch)
+  if (paramSearch !== prevParamSearch) {
+    setPrevParamSearch(paramSearch)
     if (paramSearch) setSearch(paramSearch)
-  }, [paramSearch])
+  }
 
   const taxPct = settings?.defaults.taxPct ?? 0
 
@@ -294,9 +296,12 @@ export default function QuotesPage() {
                             ? ` · ${quote.client.phone}`
                             : ''}
                       </p>
-                      <span className="shrink-0 text-base font-semibold text-slate-900">
-                        {brl(totals.total)}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-base font-semibold text-slate-900">
+                          {brl(totals.total)}
+                        </span>
+                        <ArrowRight className="h-4 w-4 text-slate-300" />
+                      </div>
                     </div>
                   </Link>
                 )

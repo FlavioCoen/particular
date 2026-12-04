@@ -105,9 +105,21 @@ export function safeNumber(value: string | number, fallback = 0): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : fallback
   const trimmed = value.trim()
   if (!trimmed) return fallback
-  const normalized = trimmed.includes(',')
-    ? trimmed.replace(/\./g, '').replace(',', '.')
-    : trimmed
+
+  const lastComma = trimmed.lastIndexOf(',')
+  const lastDot = trimmed.lastIndexOf('.')
+  let normalized = trimmed
+
+  if (lastComma !== -1 && lastDot !== -1) {
+    // Usa o último separador como decimal e remove o outro (milhar).
+    normalized =
+      lastComma > lastDot
+        ? trimmed.replace(/\./g, '').replace(',', '.')
+        : trimmed.replace(/,/g, '')
+  } else if (lastComma !== -1) {
+    normalized = trimmed.replace(',', '.')
+  }
+
   const parsed = Number.parseFloat(normalized)
   return Number.isFinite(parsed) ? parsed : fallback
 }

@@ -62,7 +62,10 @@ export default function ProductsPage() {
   const [selectedBrand, setSelectedBrand] = useState('')
 
   const defaults = settings?.defaults ?? DEFAULT_DEFAULTS
-  const categories = defaults.categories ?? []
+  const categories = useMemo(
+    () => defaults.categories ?? [],
+    [defaults.categories],
+  )
   const list = useMemo(() => products ?? [], [products])
   const term = fold(search)
 

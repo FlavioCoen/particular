@@ -26,6 +26,7 @@ interface AuthContextValue {
   session: Session | null
   user: User | null
   profile: Profile | null
+  profileError: boolean
   status: AccountStatus
   isOwner: boolean
   recovery: boolean
@@ -70,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [profileError, setProfileError] = useState(false)
   const [recovery, setRecovery] = useState(false)
   const mounted = useRef(true)
   const loadedUserId = useRef<string | null>(null)
@@ -84,9 +86,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!mounted.current) return
     if (error) {
       console.error('Falha ao carregar perfil:', error.message)
+      setProfileError(true)
       setProfile(null)
       return
     }
+    setProfileError(false)
     loadedUserId.current = userId
     setProfile((data as Profile | null) ?? null)
   }, [])
@@ -125,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           })
         } else {
           loadedUserId.current = null
+          setProfileError(false)
           setProfile(null)
           setLoading(false)
         }
@@ -168,6 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     if (!supabase) return
     await supabase.auth.signOut()
+    setProfileError(false)
     setProfile(null)
     setRecovery(false)
   }, [])
@@ -205,6 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       profile,
+      profileError,
       status,
       isOwner,
       recovery,
@@ -220,6 +227,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       session,
       profile,
+      profileError,
       status,
       isOwner,
       recovery,

@@ -281,21 +281,30 @@ export async function saveQuote(quote: Quote): Promise<void> {
     .upsert(quoteToRow(quote, owner))
   check(error)
 
-  const { error: deleteError } = await client()
-    .from('quote_items')
-    .delete()
-    .eq('owner_id', owner)
-    .eq('quote_id', quote.id)
-  check(deleteError)
-
   if (quote.items.length > 0) {
     const rows = quote.items.map((item, index) =>
       quoteItemToRow(item, quote.id, owner, index),
     )
-    const { error: insertError } = await client()
+    const { error: upsertError } = await client()
       .from('quote_items')
-      .insert(rows)
-    check(insertError)
+      .upsert(rows)
+    check(upsertError)
+
+    const keepIds = `(${quote.items.map((item) => `"${item.id.replace(/"/g, '')}"`).join(',')})`
+    const { error: pruneError } = await client()
+      .from('quote_items')
+      .delete()
+      .eq('owner_id', owner)
+      .eq('quote_id', quote.id)
+      .not('id', 'in', keepIds)
+    check(pruneError)
+  } else {
+    const { error: deleteError } = await client()
+      .from('quote_items')
+      .delete()
+      .eq('owner_id', owner)
+      .eq('quote_id', quote.id)
+    check(deleteError)
   }
 
   emitDataChange()

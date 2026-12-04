@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Check, Folder, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { newId } from '../db/db'
 import { nowIso } from '../lib/format'
@@ -16,8 +16,12 @@ interface CategoryManagerProps {
   onClose: () => void
 }
 
-export function CategoryManager({
-  open,
+export function CategoryManager(props: CategoryManagerProps) {
+  if (!props.open) return null
+  return <CategoryManagerInner {...props} />
+}
+
+function CategoryManagerInner({
   categories,
   products,
   settings,
@@ -33,25 +37,6 @@ export function CategoryManager({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const wasOpen = useRef(false)
-
-  useEffect(() => {
-    if (!open) {
-      wasOpen.current = false
-      return
-    }
-    setItems(categories)
-    setProductList(products)
-    if (wasOpen.current) return
-
-    wasOpen.current = true
-    setAddingTo(null)
-    setAddingName('')
-    setEditingId(null)
-    setEditingName('')
-    setError('')
-    setNotice('')
-  }, [open, categories, products])
 
   async function persist(next: ProductCategory[]): Promise<boolean> {
     if (!settings) {
@@ -151,10 +136,12 @@ export function CategoryManager({
       })
       setProductList(updated)
       try {
-        for (const product of affected) {
-          const replacement = updated.find((item) => item.id === product.id)
-          if (replacement) await saveProduct(replacement)
-        }
+        await Promise.all(
+          affected.map((product) => {
+            const replacement = updated.find((item) => item.id === product.id)
+            return replacement ? saveProduct(replacement) : Promise.resolve()
+          }),
+        )
       } catch (cause) {
         setError(
           cause instanceof Error
@@ -198,10 +185,12 @@ export function CategoryManager({
       )
       setProductList(updated)
       try {
-        for (const product of affected) {
-          const replacement = updated.find((item) => item.id === product.id)
-          if (replacement) await saveProduct(replacement)
-        }
+        await Promise.all(
+          affected.map((product) => {
+            const replacement = updated.find((item) => item.id === product.id)
+            return replacement ? saveProduct(replacement) : Promise.resolve()
+          }),
+        )
       } catch (cause) {
         setError(
           cause instanceof Error
@@ -278,7 +267,7 @@ export function CategoryManager({
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       title="Organizar categorias e marcas"
       description="Você também pode criar direto ao cadastrar um produto. Use esta tela para renomear ou limpar."

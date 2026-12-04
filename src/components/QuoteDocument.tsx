@@ -55,7 +55,7 @@ function SectionCard({
   return (
     <div
       className={cn(
-        'flex flex-col overflow-hidden rounded-lg border border-[#1E4D8C]/40 bg-white',
+        'pdf-avoid-break flex flex-col overflow-hidden rounded-lg border border-[#1E4D8C]/40 bg-white',
         className,
       )}
     >
@@ -575,7 +575,7 @@ export function QuoteDocument({
       </section>
 
       {/* Aprovação e Assinaturas */}
-      <section className="mt-4 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-4 py-3">
+      <section className="pdf-avoid-break mt-4 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-4 py-3">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0B3D75]">

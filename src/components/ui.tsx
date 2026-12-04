@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -8,6 +8,7 @@ import type {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
+import { safeNumber } from '../lib/format'
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
@@ -162,6 +163,92 @@ export function Input({
   ...props
 }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(inputBase, 'h-10 px-3', className)} {...props} />
+}
+
+export interface DecimalInputProps
+  extends Omit<
+    InputHTMLAttributes<HTMLInputElement>,
+    'type' | 'value' | 'onChange' | 'inputMode'
+  > {
+  value: number
+  onValueChange: (value: number) => void
+  decimals?: number
+  min?: number
+  max?: number
+  integer?: boolean
+}
+
+/**
+ * Input numérico amigável para celular/desktop: mantém texto livre durante
+ * a digitação (aceita vírgula ou ponto, permite apagar o 0) e sincroniza o
+ * número ao sair do campo.
+ */
+export function DecimalInput({
+  value,
+  onValueChange,
+  decimals = 2,
+  min = 0,
+  max,
+  integer = false,
+  onFocus,
+  onBlur,
+  className,
+  ...props
+}: DecimalInputProps) {
+  const formatDisplay = (num: number): string => {
+    if (!Number.isFinite(num)) return ''
+    if (integer) return String(Math.round(num))
+    const factor = 10 ** decimals
+    const rounded = Math.round(num * factor) / factor
+    return String(rounded)
+  }
+
+  const [focused, setFocused] = useState(false)
+  const [text, setText] = useState(() => formatDisplay(value))
+
+  const clampNum = (num: number): number => {
+    let next = integer ? Math.round(num) : num
+    if (min !== undefined) next = Math.max(min, next)
+    if (max !== undefined) next = Math.min(max, next)
+    return next
+  }
+
+  const displayValue = focused ? text : formatDisplay(value)
+
+  return (
+    <input
+      type="text"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      value={displayValue}
+      onFocus={(event) => {
+        setFocused(true)
+        setText(value === 0 ? '' : formatDisplay(value))
+        onFocus?.(event)
+      }}
+      onChange={(event) => {
+        const raw = event.target.value
+        setText(raw)
+        if (raw.trim() === '') {
+          onValueChange(clampNum(0))
+          return
+        }
+        const parsed = safeNumber(raw, Number.NaN)
+        if (Number.isFinite(parsed)) {
+          onValueChange(clampNum(parsed))
+        }
+      }}
+      onBlur={(event) => {
+        setFocused(false)
+        const parsed = text.trim() === '' ? 0 : safeNumber(text, value)
+        const clamped = clampNum(parsed)
+        onValueChange(clamped)
+        setText(formatDisplay(clamped))
+        onBlur?.(event)
+      }}
+      className={cn(inputBase, 'h-10 px-3', className)}
+      {...props}
+    />
+  )
 }
 
 export function Select({
@@ -327,10 +414,36 @@ export function Modal({
   footer?: ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl'
 }) {
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     if (!open) return
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     const previous = document.body.style.overflow
@@ -338,6 +451,7 @@ export function Modal({
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previous
+      previousFocus?.focus?.()
     }
   }, [open, onClose])
 
@@ -358,8 +472,10 @@ export function Modal({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
         className={cn(
           'relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl',
           sizes[size],
@@ -368,7 +484,9 @@ export function Modal({
         <div className="flex items-start justify-between gap-4 border-b border-brand-100 bg-brand-50/50 px-5 py-4">
           <div>
             {title ? (
-              <h2 className="text-base font-semibold text-brand-900">{title}</h2>
+              <h2 id={titleId} className="text-base font-semibold text-brand-900">
+                {title}
+              </h2>
             ) : null}
             {description ? (
               <p className="mt-0.5 text-xs text-slate-500">{description}</p>
@@ -385,7 +503,7 @@ export function Modal({
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <div className="flex flex-col gap-2 border-t border-brand-100 bg-brand-50/50 px-5 py-3 [&>*]:w-full sm:flex-row sm:flex-wrap sm:justify-end sm:[&>*]:w-auto">
+          <div className="pb-safe flex flex-col gap-2 border-t border-brand-100 bg-brand-50/50 px-5 py-3 [&>*]:w-full sm:flex-row sm:flex-wrap sm:justify-end sm:pb-3 sm:[&>*]:w-auto">
             {footer}
           </div>
         ) : null}

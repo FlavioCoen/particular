@@ -103,7 +103,8 @@ select.custom-select::picker-icon {
     -webkit-print-color-adjust: exact;
   }
 
-  tr {
+  tr,
+  .pdf-avoid-break {
     break-inside: avoid;
   }
 }

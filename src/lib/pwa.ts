@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export const APP_VERSION = '2026.12.03.3'
+export const APP_VERSION = '2026.12.04.1'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -194,8 +194,6 @@ export async function updateAppNow(): Promise<void> {
       await Promise.all(keys.map((key) => caches.delete(key)))
     }
   } finally {
-    const url = new URL(window.location.href)
-    url.searchParams.set('v', String(Date.now()))
-    window.location.replace(url.toString())
+    window.location.reload()
   }
 }

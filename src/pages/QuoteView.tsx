@@ -40,11 +40,9 @@ import {
 import { PAYMENT_META, STATUS_META, TYPE_META } from '../lib/labels'
 import { useConfirm } from '../lib/confirm'
 import {
-  distributeCardFee,
   quoteItemDetails,
   quoteItemIsPiece,
   quoteTotals,
-  round,
   unitLabel,
 } from '../lib/pricing'
 import { nextQuoteNumber, persistQuote } from '../lib/quotes'
@@ -132,10 +130,7 @@ function QuoteDetail({
   const companyName = settings.company.name
   const companyLogo = settings.company.logo
   const totals = quoteTotals(quote, taxPct)
-  const displayItems = distributeCardFee(quote.items, totals.cardFee)
-  const displaySubtotal = round(
-    displayItems.reduce((sum, item) => sum + item.total, 0),
-  )
+  const displayItems = quote.items
   const status = STATUS_META[quote.status]
   const expired =
     (quote.status === 'draft' || quote.status === 'sent') &&
@@ -541,7 +536,7 @@ function QuoteDetail({
           <Card>
             <CardHeader title="Resumo" />
             <div className="space-y-2 p-5">
-              <Row label="Subtotal" value={brl(displaySubtotal)} />
+              <Row label="Subtotal" value={brl(totals.itemsSubtotal)} />
               {totals.discount > 0 ? (
                 <Row
                   label="Desconto"
@@ -551,6 +546,12 @@ function QuoteDetail({
               ) : null}
               {totals.shipping > 0 ? (
                 <Row label="Deslocamento" value={brl(totals.shipping)} />
+              ) : null}
+              {totals.cardFee > 0 ? (
+                <Row
+                  label="Juros do cartão (nos itens)"
+                  value={brl(totals.cardFee)}
+                />
               ) : null}
               <div className="my-3 border-t border-slate-100" />
               <div className="flex items-baseline justify-between gap-3">
@@ -635,13 +636,23 @@ function QuoteDetail({
           <Card className="border-brand-200/70 bg-brand-50/60">
             <CardHeader title="Análise interna" description="Não vai no PDF." />
             <div className="space-y-2 p-5">
-              <Row label="Custo dos itens" value={brl(totals.cost)} />
-              {totals.cardFee > 0 ? (
-                <Row
-                  label="Juros do cartão (nos itens)"
-                  value={brl(totals.cardFee)}
-                />
+              {totals.machineFee > 0 ? (
+                <>
+                  <Row label="Valor à vista (base)" value={brl(totals.base)} />
+                  <Row
+                    label="Taxa da maquininha"
+                    value={`- ${brl(totals.machineFee)}`}
+                    tone="text-red-600"
+                  />
+                  <Row
+                    label="Líquido na conta"
+                    value={brl(totals.netReceived)}
+                    strong
+                  />
+                  <div className="my-1 border-t border-brand-200/60" />
+                </>
               ) : null}
+              <Row label="Custo dos itens" value={brl(totals.cost)} />
               <Row
                 label={`Imposto (${percent(taxPct)})`}
                 value={brl(totals.tax)}

@@ -15,6 +15,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
+import { SUMUP_3K_20K_FEES, SUMUP_UP_TO_3K_FEES } from '../db/db'
 import { useDataQuery } from '../data/hooks'
 import {
   countClients,
@@ -142,10 +143,6 @@ export default function SettingsPage() {
     usage: number
     quota: number
   } | null>(null)
-
-  useEffect(() => {
-    if (settings && !draft) setDraft(toDraft(settings))
-  }, [settings, draft])
 
   useEffect(() => {
     let active = true
@@ -564,6 +561,45 @@ export default function SettingsPage() {
               description="Juros cobrados pela administradora em cada quantidade de parcelas."
             />
             <div className="p-5">
+              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                <span className="text-[11px] font-medium text-slate-600">
+                  Preencher tabela SumUp (Na hora · Visa/Master):
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    patchDefaults({
+                      cardFees: SUMUP_3K_20K_FEES.map((value) => String(value)),
+                    })
+                    setError('')
+                    setMessage(
+                      'Taxas SumUp (R$ 3 mil a R$ 20 mil) preenchidas. Clique em "Salvar configurações" para gravar.',
+                    )
+                  }}
+                >
+                  R$ 3 mil a R$ 20 mil
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    patchDefaults({
+                      cardFees: SUMUP_UP_TO_3K_FEES.map((value) =>
+                        String(value),
+                      ),
+                    })
+                    setError('')
+                    setMessage(
+                      'Taxas SumUp (até R$ 3 mil) preenchidas. Clique em "Salvar configurações" para gravar.',
+                    )
+                  }}
+                >
+                  Até R$ 3 mil
+                </Button>
+              </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {current.defaults.cardFees.map((fee, index) => (
                   <Field key={index} label={`${index + 1}x (%)`}>
@@ -816,11 +852,17 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button onClick={handleSave} disabled={saving}>
-          <Save className="h-4 w-4" />
-          {saving ? 'Salvando…' : 'Salvar configurações'}
-        </Button>
+      <div className="sticky bottom-20 z-20 flex justify-end lg:static">
+        <div className="w-full rounded-xl border border-brand-200/80 bg-white/95 p-2 shadow-lg backdrop-blur sm:w-auto sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+          <Button
+            onClick={handleSave}
+            disabled={saving}
+            className="w-full sm:w-auto"
+          >
+            <Save className="h-4 w-4" />
+            {saving ? 'Salvando…' : 'Salvar configurações'}
+          </Button>
+        </div>
       </div>
     </div>
   )

@@ -9,13 +9,24 @@ import type {
   Vehicle,
 } from './types'
 
+/** Taxas oficiais SumUp Brasil (Visa/Mastercard, recebimento na hora, faixa R$ 3 mil a R$ 20 mil). */
+export const SUMUP_3K_20K_FEES = [
+  3.49, 6.49, 7.49, 7.99, 8.49, 9.49, 9.99, 10.49, 10.99, 11.49, 12.49, 13.99,
+] as const
+
+/** Taxas oficiais SumUp Brasil (Visa/Mastercard, recebimento na hora, faixa até R$ 3 mil). */
+export const SUMUP_UP_TO_3K_FEES = [
+  3.99, 8.99, 9.99, 11.99, 13.49, 15.49, 16.99, 17.99, 18.99, 19.99, 19.99,
+  19.99,
+] as const
+
 export const DEFAULT_DEFAULTS: Defaults = {
   taxPct: 8,
   marginPct: 40,
   hourlyRate: 60,
   shippingFee: 0,
   validityDays: 7,
-  cardFees: Array.from({ length: 12 }, () => 0),
+  cardFees: [...SUMUP_3K_20K_FEES],
   categories: [],
 }
 

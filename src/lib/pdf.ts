@@ -66,6 +66,19 @@ export async function generateQuotePdfFile(
     await waitForImages(host)
 
     const target = (host.firstElementChild as HTMLElement | null) ?? host
+    const targetRect = target.getBoundingClientRect()
+    const blocks = Array.from(
+      target.querySelectorAll<HTMLElement>('tr, .pdf-avoid-break, footer'),
+    )
+      .map((el) => {
+        const rect = el.getBoundingClientRect()
+        return {
+          top: rect.top - targetRect.top,
+          bottom: rect.bottom - targetRect.top,
+        }
+      })
+      .filter((rect) => rect.bottom > rect.top)
+
     const canvas = await html2canvas(target, {
       scale: 2,
       useCORS: true,
@@ -74,7 +87,6 @@ export async function generateQuotePdfFile(
       windowWidth: A4_WIDTH_PX,
     })
 
-    const imgData = canvas.toDataURL('image/png')
     const pdf = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
@@ -82,20 +94,70 @@ export async function generateQuotePdfFile(
       compress: true,
     })
 
-    const imgWidth = A4_WIDTH_MM
-    const imgHeight = (canvas.height * imgWidth) / canvas.width
+    const cssToCanvas = canvas.height / targetRect.height
+    const pageHeightCss = (targetRect.width * A4_HEIGHT_MM) / A4_WIDTH_MM
+    const totalHeightCss = targetRect.height
 
-    let remaining = imgHeight
-    let offsetY = 0
+    let cursorCss = 0
+    let pageIndex = 0
 
-    pdf.addImage(imgData, 'PNG', 0, offsetY, imgWidth, imgHeight, undefined, 'FAST')
-    remaining -= A4_HEIGHT_MM
+    while (cursorCss < totalHeightCss - 1) {
+      let endCss = Math.min(totalHeightCss, cursorCss + pageHeightCss)
+      if (endCss < totalHeightCss) {
+        for (const block of blocks) {
+          if (
+            block.top > cursorCss + 24 &&
+            block.top < endCss &&
+            block.bottom > endCss &&
+            block.bottom - block.top < pageHeightCss * 0.85
+          ) {
+            endCss = Math.min(endCss, block.top)
+          }
+        }
+      }
 
-    while (remaining > 1) {
-      offsetY -= A4_HEIGHT_MM
-      pdf.addPage()
-      pdf.addImage(imgData, 'PNG', 0, offsetY, imgWidth, imgHeight, undefined, 'FAST')
-      remaining -= A4_HEIGHT_MM
+      const sliceY = Math.max(0, Math.round(cursorCss * cssToCanvas))
+      const sliceEnd = Math.min(canvas.height, Math.round(endCss * cssToCanvas))
+      const sliceHeightPx = sliceEnd - sliceY
+      if (sliceHeightPx <= 0) break
+
+      const sliceCanvas = document.createElement('canvas')
+      sliceCanvas.width = canvas.width
+      sliceCanvas.height = sliceHeightPx
+      const ctx = sliceCanvas.getContext('2d')
+      if (ctx) {
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height)
+        ctx.drawImage(
+          canvas,
+          0,
+          sliceY,
+          canvas.width,
+          sliceHeightPx,
+          0,
+          0,
+          canvas.width,
+          sliceHeightPx,
+        )
+      }
+
+      const sliceImg = sliceCanvas.toDataURL('image/png')
+      const sliceHeightMm = (sliceHeightPx * A4_WIDTH_MM) / canvas.width
+
+      if (pageIndex > 0) pdf.addPage()
+      pdf.addImage(
+        sliceImg,
+        'PNG',
+        0,
+        0,
+        A4_WIDTH_MM,
+        sliceHeightMm,
+        undefined,
+        'FAST',
+      )
+
+      cursorCss = endCss
+      pageIndex += 1
     }
 
     const blob = pdf.output('blob')
